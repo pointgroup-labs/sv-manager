@@ -25,7 +25,7 @@ lint: ## Developers: check the code
 test: ## Developers: unit tests
 	pytest -q tests/unit
 
-e2e: | $(INSTALLED) ## Developers: whole flow in a systemd container
+e2e: | $(INSTALLED) ## Developers: every scenario in a systemd container
 	$(MAKE) -j4 e2e-port e2e-activate e2e-settings e2e-migrate e2e-lifecycle e2e-restart e2e-sidecar e2e-host
 
 e2e-%:

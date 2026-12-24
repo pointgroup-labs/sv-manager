@@ -1,6 +1,6 @@
 # Contributing
 
-You need Python 3.12+, Docker and `make`.
+You need Python 3.13+, Docker and `make`.
 
 ```shell
 python3 -m venv .venv && . .venv/bin/activate

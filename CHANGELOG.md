@@ -4,8 +4,9 @@
 
 A rewrite. `make migrate` takes over a validator set up by v1; v1 stays at the tag `latest`.
 
-- `make deploy`, `activate`, `restart` and `status`.
-- Clients `jito`, `allnodes-jito` and `allnodes-harmonic`; block builders `native`, `jito`, `gravity` and `harmonic`. Others are data files.
+- `make deploy`, `activate`, `restart`, `status`, `migrate`, `migrate-back` and `builder-stop`.
+- Clients `jito`, `allnodes-jito` and `allnodes-harmonic`; block builders `native`, `jito`,
+  `gravity` and `harmonic`. Others are data files.
 - XDP with `sv_xdp`, environment variables with `sv_environment`.
 - A misspelled variable, an identity exchanged by accident and an impossible setting are refused.
 - A running validator is never restarted or switched to a new version by `make deploy`.

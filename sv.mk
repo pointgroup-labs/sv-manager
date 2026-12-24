@@ -2,7 +2,7 @@
 ENV ?= testnet
 INVENTORY ?= inventory/$(ENV).yml
 SV_COLLECTIONS ?= .collections
-SV_EXAMPLE = https://github.com/pointgroup-labs/sv-manager/blob/v2/inventory/example/testnet.yml
+SV_EXAMPLE = https://github.com/pointgroup-labs/sv-manager/blob/v2/inventory/example/$(ENV).yml
 
 sv_play = $(if $(wildcard $(INVENTORY)),,$(error $(INVENTORY) not found. Start from $(SV_EXAMPLE))) \
 	ANSIBLE_COLLECTIONS_PATH="$(SV_COLLECTIONS)" ansible-playbook -i $(INVENTORY) \

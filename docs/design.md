@@ -38,13 +38,14 @@ list needs `sv_allow_untested: true`.
 ```
 /opt/sv-manager/
   releases/<client>-<version>-<sha>/  unpacked release, verified by sha256
+  releases/builder-<name>-<commit>    compiled sidecar
   bundles/<id>/                    start.sh, environment, units, builder files
   staged  -> bundles/<id>
   current -> bundles/<id>          the only path systemd runs
 ```
 
 The bundle id is a hash of its content, so an unchanged configuration gives the same bundle.
-Only a restart moves `current` to `staged`.
+Only the first start, `make restart` and `make migrate` move `current`.
 
 ## Restart
 
@@ -104,8 +105,8 @@ system, a partition table or a mount.
 ## Tests
 
 - Unit tests cover the resolver and the decisions of activation, restart, migration and status.
-- A systemd container with a stub validator runs the whole flow, twice, and expects no change
-  the second time.
+- Eight scenarios run against a stub validator, each in its own systemd container. A repeated
+  deploy must change nothing.
 - On an x86-64 runner, the real client binary must accept the rendered flags.
 - Before a release, a testnet server must go from clean Ubuntu to a caught-up node.
 

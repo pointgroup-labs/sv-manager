@@ -24,8 +24,9 @@ is kept.
    ```
 
 sv-manager installs next to the running validator, waits for a gap between leader slots, blocks
-the old service, stops its `harmonic-scheduler` if there is one, asks the old validator to exit and starts the new one with the same identity.
-If systemd cannot start the new service, the old one starts again.
+the old service, stops its block builder's process if there is one, asks the old validator to exit
+and starts the new one with the same identity. If systemd cannot start the new service, the old
+one starts again.
 
 ## Go back
 
@@ -33,8 +34,8 @@ If systemd cannot start the new service, the old one starts again.
 make migrate-back NODE=my-validator
 ```
 
-Repeating either command is safe. If `make migrate` was interrupted while it switched, `make migrate-back`
-starts the old service again.
+Repeating either command is safe. If `make migrate` was interrupted while it switched,
+`make migrate-back` starts the old service again.
 
 Going back also works when the new validator keeps crashing. The old service and its files are never
 deleted. Going back to an older client version can fail if that version cannot read the ledger.

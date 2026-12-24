@@ -47,9 +47,9 @@ Start the inventory from the [example](../inventory/example/testnet.yml). Run `m
 then use the same commands as in the README. To add your own builders, set this in the inventory:
 
 ```yaml
-sv_builder_paths:
-  - "{{ inventory_dir }}/../builders"
+sv_builder_paths:  # later directories win
   - "{{ inventory_dir }}/../.collections/ansible_collections/pointgroup/sv_manager/builders"
+  - "{{ inventory_dir }}/../builders"
 ```
 
 Your own playbooks and roles sit next to these files and work with the same inventory. The prefix `sv_`
