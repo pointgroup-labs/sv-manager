@@ -12,8 +12,8 @@ description:
 options:
   staked_keypair: {description: Staked identity keypair on the host., type: path, required: true}
   unstaked_keypair: {description: Unstaked identity keypair on the host., type: path, required: true}
-  staked_pubkey: {description: Public key of that keypair., type: str, required: true}
-  unstaked_pubkey: {description: Identity the validator starts with., type: str, required: true}
+  staked_pubkey: {description: Public key of the staked keypair., type: str, required: true}
+  unstaked_pubkey: {description: Public key of the unstaked keypair., type: str, required: true}
   vote_account: {description: Vote account address., type: str, required: true}
   identity_link: {description: Symlink the validator boots from., type: path, required: true}
   moved_from: {description: Gossip address of a stopped node that gossip still shows., type: str, default: ""}
@@ -40,7 +40,6 @@ try:
     )
 except ImportError:  # unit tests import the file directly
     from service import VALIDATOR, as_running, process_of
-
     from solana import Refused, RpcError, check_vote_is_idle, point_link, rpc
 
 
@@ -93,20 +92,30 @@ def main():
         module.fail_json(msg="The validator does not run.")
     node = as_running(module.params, process)
 
+    if node["votes_for"] != node["vote_account"]:
+        module.fail_json(
+            msg=f"Nothing changed: the validator runs with vote account {node['votes_for']}, "
+            f"the inventory names {node['vote_account']}. Run `make restart` first."
+        )
+
     def validator(*arguments):
         return module.run_command([process["program"], "--ledger", node["ledger"], *arguments])
 
     def running_identity():
         code, output, error = validator("contact-info", "--output", "json")
         if code != 0:
-            module.fail_json(msg=f"cannot read the running identity: {error.strip() or output.strip()}")
+            module.fail_json(msg=f"Cannot read the running identity: {error.strip() or output.strip()}")
         return json.loads(output)["id"]
 
     identity = running_identity()
     already_active = identity == node["staked_pubkey"]
     if not already_active:
         if identity != node["unstaked_pubkey"]:
-            module.fail_json(msg=f"the validator runs an identity sv-manager does not know: {identity}")
+            module.fail_json(
+                msg=f"Nothing changed: the validator runs {identity}, which is neither the staked nor the "
+                "unstaked identity of this host. Run `make restart` to boot from the configured one, "
+                "then repeat."
+            )
         try:
             check_nobody_votes(node)
         except Refused as refusal:
@@ -117,7 +126,8 @@ def main():
         now = running_identity()
         if code != 0 or now != node["staked_pubkey"]:
             module.fail_json(
-                msg=f"set-identity failed, the validator now runs {now}: {error.strip() or output.strip()}"
+                msg=f"The identity was not switched, the validator now runs {now}: "
+                f"{error.strip() or output.strip()}"
             )
 
     link_changed = False

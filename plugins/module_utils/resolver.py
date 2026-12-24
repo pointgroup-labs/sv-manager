@@ -5,6 +5,11 @@ import re
 
 import yaml
 
+try:
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.foreign import NAMES
+except ImportError:  # unit tests import the file directly
+    from foreign import NAMES
+
 REFERENCE = re.compile(r"\{([a-z_|]+)\}")
 CORES = re.compile(r"\d+(-\d+)?(,\d+(-\d+)?)*")
 ADDRESS = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
@@ -80,6 +85,8 @@ def resolve(node, clients, builders):
     client_name = node.get("client") or builder["default_client"]
     client = _inherit(_pick("client", client_name, clients), clients)
     _check_definition("client", client_name, client, CLIENT_KEYS, ("binary", "clusters", "flags", "release"))
+    if client["binary"] not in NAMES:
+        raise PlanError([f"client {client_name}: binary must be one of: {', '.join(NAMES)}"])
     cluster = node.get("cluster")
     _pick("cluster", cluster, client["clusters"])
 
@@ -87,7 +94,7 @@ def resolve(node, clients, builders):
     params.update(client["clusters"][cluster])
     params.update(builder.get("clusters", {}).get(cluster, {}))
     # Agave pins PoH to CPU 0 when no core is given.
-    cores = {"sv_poh_core": params.get("poh_core") or 0}
+    cores = {"sv_poh_core": int(params.get("poh_core") or 0)}
     for owner, definition, given in (
         ("sv_client_options", client, node.get("client_options")),
         ("sv_builder_options", builder, node.get("builder_options")),
@@ -135,11 +142,7 @@ def resolve(node, clients, builders):
         "argv": _argv(flags),
         "chrony": builder.get("chrony"),
         "sidecar": _sidecar(builder, params),
-        "sidecar_processes": {
-            pathlib.Path(d["sidecar"].get("binary") or d["sidecar"]["source"]["artifact"]).name: name
-            for name, d in builders.items()
-            if "sidecar" in d
-        },
+        "sidecar_processes": {_process(d["sidecar"]): name for name, d in builders.items() if "sidecar" in d},
         "xdp": {**node["xdp"], "over_bonds": client.get("xdp_over_bonds", False)}
         if node.get("xdp")
         else None,
@@ -171,8 +174,16 @@ def _check_node(node, params, client, problems):
     for flag in node.get("flags") or {}:
         if not str(flag).startswith("--"):
             problems.append(f"sv_flags: {flag} must start with --")
+        elif flag == "--identity":
+            problems.append(
+                "sv_flags: --identity is managed by sv-manager, put the key at keys/<host>/identity.json"
+            )
         elif flag in own:
             problems.append(f"sv_flags: use sv_{own[flag]} instead of {flag}")
+
+
+def _process(sidecar):
+    return pathlib.Path(sidecar.get("binary") or sidecar["source"]["artifact"]).name
 
 
 def _sidecar(builder, params):
@@ -180,7 +191,7 @@ def _sidecar(builder, params):
         return None
     sidecar = {"start": "{binary}", **builder["sidecar"]}
     flags = {flag: _render(value, params) for flag, value in sidecar.pop("flags", {}).items()}
-    return {**sidecar, "argv": _argv(flags)}
+    return {**sidecar, "argv": _argv(flags), "process": _process(sidecar)}
 
 
 def _pick(kind, name, known):

@@ -75,7 +75,7 @@ if [ "$builder" = harmonic ]; then
 fi
 
 # `make restart` stops a voting validator this way; ours is still downloading a snapshot.
-sudo -u solana /opt/sv-manager/releases/$client-*/bin/agave-validator --ledger /srv/solana/ledger exit --force
+sudo -u solana /opt/sv-manager/releases/"$client"-*/bin/agave-validator --ledger /srv/solana/ledger exit --force
 sleep 5
 [ "$(restarts)" = 1 ] && systemctl is-active sv-validator || { show; echo "FAIL $builder: exit"; exit 1; }
 echo "ok   $builder: the real client exits on request and systemd starts it again"

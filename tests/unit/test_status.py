@@ -1,7 +1,7 @@
 from solana import RpcError
 from status import describe
 
-NODE = {"local_rpc": "local", "cluster_rpc": "cluster", "vote_account": "V"}
+NODE = {"local_rpc": "local", "cluster_rpc": "cluster", "votes_for": "V"}
 ANSWERS = {
     "getIdentity": {"identity": "Me"},
     "getHealth": "ok",

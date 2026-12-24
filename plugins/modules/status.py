@@ -18,6 +18,8 @@ author: Point Group Labs (@pointgroup-labs)
 try:
     from ansible.module_utils.basic import AnsibleModule
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.service import (
+        SIDECAR,
+        UNITS,
         VALIDATOR,
         as_running,
         process_of,
@@ -28,8 +30,7 @@ try:
         rpc,
     )
 except ImportError:  # unit tests import the file directly
-    from service import VALIDATOR, as_running, process_of
-
+    from service import SIDECAR, UNITS, VALIDATOR, as_running, process_of
     from solana import RpcError, read_vote, rpc
 
 
@@ -49,7 +50,7 @@ def describe(node, call=rpc):
 
     def identity():
         running = call(node["local_rpc"], "getIdentity")["identity"]
-        state = read_vote(node["cluster_rpc"], node["vote_account"], call)
+        state = read_vote(node["cluster_rpc"], node["votes_for"], call)
         role = "staked" if state and state[0] == running else "unstaked"
         return f"{running} ({role})"
 
@@ -58,7 +59,7 @@ def describe(node, call=rpc):
         return f"{local}, {max(0, call(node['cluster_rpc'], 'getSlot') - local)} behind the cluster"
 
     def last_vote():
-        state = read_vote(node["cluster_rpc"], node["vote_account"], call)
+        state = read_vote(node["cluster_rpc"], node["votes_for"], call)
         if state is None:
             return "vote account not found"
         return f"{state[1]}, {call(node['cluster_rpc'], 'getSlot') - state[1]} slots ago"
@@ -105,8 +106,8 @@ def main():
         + ("" if staged == current else f" ({staged} is staged, apply it with `make restart`)"),
         f"after a restart: {link(node['identity_link'])}",
     ]
-    if os.path.exists("/etc/systemd/system/sv-builder.service"):
-        lines.append(f"builder sidecar: {unit('sv-builder.service')}")
+    if os.path.exists(f"{UNITS}/{SIDECAR}"):
+        lines.append(f"builder sidecar: {unit(SIDECAR)}")
     module.exit_json(changed=False, lines=lines + describe(node))
 
 

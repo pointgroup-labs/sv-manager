@@ -3,7 +3,7 @@
   ansible.builtin.import_playbook: confirm.yml
 
 - name: Return to the service that ran before the migration
-  hosts: "{{ sv_hosts | default('all') }}"
+  hosts: all
   become: true
   gather_facts: false
   serial: 1
@@ -27,10 +27,14 @@
         src: "{{ sv_root }}/migrated-from.json"
       register: sv_origin_file
 
+    - name: Keep where it came from
+      ansible.builtin.set_fact:
+        sv_origin: "{{ sv_origin_file.content | b64decode | from_json }}"
+
     - name: Read which service runs
       pointgroup.sv_manager.probe:
         local_rpc: "http://127.0.0.1:{{ sv_rpc_port }}"
-        unit: "{{ (sv_origin_file.content | b64decode | from_json).unit }}"
+        unit: "{{ sv_origin.unit }}"
       register: sv_now
 
     - name: Say that there is nothing to do
@@ -52,7 +56,6 @@
       ansible.builtin.include_role:
         name: handover
       vars:
-        sv_origin: "{{ sv_origin_file.content | b64decode | from_json }}"
         sv_source: sv-validator.service
         sv_source_sidecar: sv-builder.service
         sv_target: "{{ sv_origin.unit }}"
@@ -65,7 +68,7 @@
         name: run
         tasks_from: watch
       vars:
-        sv_unit: "{{ (sv_origin_file.content | b64decode | from_json).unit }}"
+        sv_unit: "{{ sv_origin.unit }}"
         sv_restarts: 0
         sv_way_back: ""
       when: not ansible_check_mode

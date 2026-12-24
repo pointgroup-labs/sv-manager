@@ -1,7 +1,7 @@
 ---
 # Imported by every playbook that changes a host.
 - name: Guard mainnet
-  hosts: "{{ sv_hosts | default('all') }}"
+  hosts: all
   gather_facts: false
   tasks:
     - name: Require NODE when there is a choice

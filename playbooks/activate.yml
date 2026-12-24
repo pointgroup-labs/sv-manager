@@ -3,7 +3,7 @@
   ansible.builtin.import_playbook: confirm.yml
 
 - name: Vote with the staked identity
-  hosts: "{{ sv_hosts | default('all') }}"
+  hosts: all
   become: true
   gather_facts: false
   serial: 1

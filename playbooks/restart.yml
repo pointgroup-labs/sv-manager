@@ -3,7 +3,7 @@
   ansible.builtin.import_playbook: confirm.yml
 
 - name: Restart into the staged bundle at a good moment
-  hosts: "{{ sv_hosts | default('all') }}"
+  hosts: all
   become: true
   gather_facts: false
   serial: 1

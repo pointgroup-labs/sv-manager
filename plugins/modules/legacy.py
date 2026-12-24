@@ -12,10 +12,15 @@ options:
   user: {description: User of the new validator., type: str}
   client: {description: Name and version of the planned client., type: list, elements: str}
   clients: {description: How to recognise each known client., type: dict}
+  sidecar: {description: Program of the planned builder's process., type: str, default: ""}
   sidecar_argv: {description: Flags of the planned builder's process., type: list, elements: str, default: []}
   sidecar_processes: {description: Known builder processes and their builders., type: dict, default: {}}
   environment: {description: SHA-256 of each planned environment variable., type: dict, default: {}}
-  accepted: {description: Flags whose change or loss is intended., type: list, elements: str, default: []}
+  accepted:
+    description: Intended differences, that is flags, variables, programs, client, version or xdp.
+    type: list
+    elements: str
+    default: []
 author: Point Group Labs (@pointgroup-labs)
 """
 
@@ -35,7 +40,7 @@ try:
         sidecars,
         units,
     )
-    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.service import run_as_owner
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.service import VALIDATOR, run_as_owner
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.solana import RpcError, rpc
 except ImportError:  # ansible-doc and linters read the file outside of Ansible
     pass
@@ -56,6 +61,7 @@ def main():
             "user": {"type": "str"},
             "client": {"type": "list", "elements": "str"},
             "clients": {"type": "dict"},
+            "sidecar": {"type": "str", "default": ""},
             "sidecar_argv": {"type": "list", "elements": "str", "default": []},
             "sidecar_processes": {"type": "dict", "default": {}},
             "environment": {"type": "dict", "default": {}},
@@ -67,7 +73,7 @@ def main():
     def enabled(unit):
         return module.run_command(["systemctl", "is-enabled", unit])[1].strip() == "enabled"
 
-    running = [p for p in processes() if p["unit"] != "sv-validator.service"]
+    running = [p for p in processes() if p["unit"] != VALIDATOR]
     result = {
         "running": [f"{p['unit'] or 'no service'} (pid {p['pid']})" for p in running],
         "enabled": [unit for unit in units() if enabled(unit)],
@@ -111,7 +117,12 @@ def main():
         if flag in TIP_FLAGS:
             flags.setdefault(flag, values)
     results = (
-        *(compare_sidecar(p, module.params["sidecar_argv"], known[p["name"]], accepted) for p in beside[:1]),
+        *(
+            compare_sidecar(
+                p, module.params["sidecar"], module.params["sidecar_argv"], known[p["name"]], accepted
+            )
+            for p in beside[:1]
+        ),
         compare_client(client, new, module.params["clients"], accepted),
         compare_environment(environment(old["pid"]), module.params["environment"], accepted),
         compare(flags, parse(module.params["argv"]), accepted, versions=(client[1], new[1])),

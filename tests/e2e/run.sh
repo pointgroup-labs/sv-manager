@@ -85,123 +85,139 @@ running_version() {
 }
 
 lifecycle() {
-sv deploy "-e sv_cluster=mainnet" && fail "mainnet without CONFIRM"
-grep -q 'CONFIRM=yes' "$work/out" || fail "mainnet refusal names CONFIRM"
-step "mainnet needs CONFIRM=yes"
-sv activate "-i spare," && fail "several hosts without NODE"
-grep -q 'NODE=all' "$work/out" || fail "refusal names NODE"
-step "several hosts need NODE"
-echo '{"sv_flags": {"--no-such-flag": 1}}' > "$work/flags.json"
-sv deploy "-e @$work/flags.json" && fail "unknown flag accepted"
-grep -q 'does not accept --no-such-flag' "$work/out" || fail "unknown flag is named"
-step "a flag this version lacks is refused"
+  sv deploy "-e sv_cluster=mainnet" && fail "mainnet without CONFIRM"
+  grep -q 'CONFIRM=yes' "$work/out" || fail "mainnet refusal names CONFIRM"
+  step "mainnet needs CONFIRM=yes"
+  sv activate "-i spare," && fail "several hosts without NODE"
+  grep -q 'NODE=all' "$work/out" || fail "refusal names NODE"
+  step "several hosts need NODE"
+  echo '{"sv_flags": {"--no-such-flag": 1}}' > "$work/flags.json"
+  sv deploy "-e @$work/flags.json" && fail "unknown flag accepted"
+  grep -q 'does not accept --no-such-flag' "$work/out" || fail "unknown flag is named"
+  step "a flag this version lacks is refused"
 
-on mkdir -p /etc/systemd/system/sv-validator.service.d
-on bash -c 'printf "[Unit]\\nRequires=missing.service\\n" > /etc/systemd/system/sv-validator.service.d/broken.conf'
-sv deploy && fail "a start that systemd refused was called a success"
-on rm -r /etc/systemd/system/sv-validator.service.d
-sv deploy || fail deploy
-expect "deploy repeats a first start that failed" "$(on systemctl is-active sv-validator)" active
-expect "deploy starts a new validator unstaked" "$(identity)" "$unstaked"
-sv deploy || fail "second deploy"
-grep -Eq 'changed=0 ' "$work/out" || fail "second deploy changed something"
-step "second deploy changes nothing"
+  on mkdir -p /etc/systemd/system/sv-validator.service.d
+  on bash -c 'printf "[Unit]\\nRequires=missing.service\\n" > /etc/systemd/system/sv-validator.service.d/broken.conf'
+  sv deploy && fail "a start that systemd refused was called a success"
+  on rm -r /etc/systemd/system/sv-validator.service.d
+  sv deploy || fail deploy
+  expect "deploy repeats a first start that failed" "$(on systemctl is-active sv-validator)" active
+  expect "deploy starts a new validator unstaked" "$(identity)" "$unstaked"
+  sv deploy || fail "second deploy"
+  grep -Eq 'changed=0 ' "$work/out" || fail "second deploy changed something"
+  step "second deploy changes nothing"
 
-pid=$(main_pid)
-sv deploy "-e stub=2" || fail "deploy of a new version"
-expect "deploy leaves the validator running" "$(main_pid)" "$pid"
-on kill -9 "$pid"; sleep 3
-expect "a crash restarts the old version" "$(running_version)" 1
+  pid=$(main_pid)
+  sv deploy "-e stub=2" || fail "deploy of a new version"
+  expect "deploy leaves the validator running" "$(main_pid)" "$pid"
+  on kill -9 "$pid"; sleep 3
+  expect "a crash restarts the old version" "$(running_version)" 1
 }
 
 activate() {
-sv deploy || fail deploy
-sv deploy "-e stub=2" || fail "deploy of a new version"
-on touch /tmp/votes-elsewhere
-sv activate && fail "activated while voting elsewhere"
-grep -q 'voting on another node' "$work/out" || fail "refusal names the reason"
-expect "a voting identity is not activated" "$(identity)" "$unstaked"
-on rm /tmp/votes-elsewhere
-sv activate || fail activate
-expect activate "$(identity)" "$staked"
-on systemctl kill -s KILL sv-validator; sleep 3
-expect "a crash keeps the staked identity" "$(identity)" "$staked"
-sv status || fail status
-grep -q "$staked (staked)" "$work/out" || fail "status shows the role"
-grep -q 'apply it with `make restart`' "$work/out" || fail "status shows the staged version"
-step status
+  sv deploy || fail deploy
+  sv deploy "-e stub=2" || fail "deploy of a new version"
+  on touch /tmp/votes-elsewhere
+  sv activate && fail "activated while voting elsewhere"
+  grep -q 'voting on another node' "$work/out" || fail "refusal names the reason"
+  expect "a voting identity is not activated" "$(identity)" "$unstaked"
+  on rm /tmp/votes-elsewhere
+  sv activate "-e sv_vote_account=Stake11111111111111111111111111111111111111" && fail "activated with another vote account"
+  grep -q 'make restart' "$work/out" || fail "refusal names the next step"
+  step "a vote account that is not running yet is refused"
+  sv activate || fail activate
+  expect activate "$(identity)" "$staked"
+  on systemctl kill -s KILL sv-validator; sleep 3
+  expect "a crash keeps the staked identity" "$(identity)" "$staked"
+  sv status || fail status
+  grep -q "$staked (staked)" "$work/out" || fail "status shows the role"
+  grep -q 'apply it with `make restart`' "$work/out" || fail "status shows the staged version"
+  step status
 
-sv deploy "-e sv_resume_staked=false" || fail "deploy for a failover pair"
-expect "a host of a failover pair boots unstaked" \
-  "$(on readlink /etc/sv-manager/keys/identity.json) $(identity)" "/etc/sv-manager/keys/unstaked.json $staked"
-python3 -c 'print([3] * 64)' > "$work/keys/node/identity.json"
-sv deploy && fail "another identity was installed by accident"
-grep -q 'sv_replace_identity' "$work/out" || fail "refusal names the way"
-expect "the identity on the host is kept" "$(on head -c 5 /etc/sv-manager/keys/staked.json)" "[1, 1"
+  sv deploy "-e sv_resume_staked=false" || fail "deploy for a failover pair"
+  expect "a host of a failover pair boots unstaked" \
+    "$(on readlink /etc/sv-manager/keys/identity.json) $(identity)" "/etc/sv-manager/keys/unstaked.json $staked"
+  python3 -c 'print([3] * 64)' > "$work/keys/node/identity.json"
+  sv deploy && fail "another identity was installed by accident"
+  grep -q 'sv_replace_identity' "$work/out" || fail "refusal names the way"
+  expect "the identity on the host is kept" "$(on head -c 5 /etc/sv-manager/keys/staked.json)" "[1, 1"
+
+  python3 -c 'print([1] * 64)' > "$work/keys/node/identity.json"
+  sv activate || fail "activate again"
+  key_state() { on bash -c 'cd /etc/sv-manager/keys && echo $(readlink identity.json) $(head -c 5 staked.json)'; }
+  expect "the host boots staked" "$(key_state)" "/etc/sv-manager/keys/staked.json [1, 1"
+  python3 -c 'print([3] * 64)' > "$work/keys/node/identity.json"
+  # A file that is a mount cannot be replaced, so the deploy stops in the middle.
+  on mount --bind /etc/sv-manager/keys/staked.json /etc/sv-manager/keys/staked.json
+  sv deploy "-e sv_replace_identity=true" && fail "the key was not installed, but deploy passed"
+  on umount /etc/sv-manager/keys/staked.json
+  expect "an interrupted replacement boots unstaked" "$(key_state)" "/etc/sv-manager/keys/unstaked.json [1, 1"
+  sv deploy "-e sv_replace_identity=true" || fail "deploy of another identity"
+  expect "a repeat installs the new identity" "$(key_state)" "/etc/sv-manager/keys/unstaked.json [3, 3"
 }
 
 # A voting validator with version 2 staged.
 restart() {
-sv deploy || fail deploy
-sv activate || fail activate
-sv deploy "-e stub=2" || fail "deploy of a new version"
-pid=$(main_pid)
+  sv deploy || fail deploy
+  sv activate || fail activate
+  sv deploy "-e stub=2" || fail "deploy of a new version"
+  pid=$(main_pid)
 
-on bash -c 'echo "[100, 100000]" > /tmp/leader-slots'
-sv restart "-e stub=2 -e sv_restart_wait_minutes=0" && fail "restarted before a leader slot"
-grep -q 'Nothing changed: the next gap' "$work/out" || fail "refusal names the next gap"
-expect "a restart waits for a leader gap" "$(main_pid) $(running_version)" "$pid 1"
-on readlink /opt/sv-manager/current > "$work/before"
+  on bash -c 'echo "[100, 100000]" > /tmp/leader-slots'
+  sv restart "-e stub=2 -e sv_restart_wait_minutes=0" && fail "restarted before a leader slot"
+  grep -q 'Nothing changed: the next gap' "$work/out" || fail "refusal names the next gap"
+  expect "a restart waits for a leader gap" "$(main_pid) $(running_version)" "$pid 1"
+  on readlink /opt/sv-manager/current > "$work/before"
 
-sv restart "-e stub=2" & waiting=$!
-sleep 25
-expect "waiting does not switch the version" "$(on readlink /opt/sv-manager/current) $(main_pid)" "$(cat "$work/before") $pid"
-on rm /tmp/leader-slots
-wait "$waiting" || fail "restart after the wait"
-expect "and restarts when the gap comes" "$(running_version) $(identity)" "2 $staked"
-expect "through the validator's own exit" "$(on cat /mnt/solana/ledger/exits)" exit
+  sv restart "-e stub=2" & waiting=$!
+  sleep 25
+  expect "waiting does not switch the version" "$(on readlink /opt/sv-manager/current) $(main_pid)" "$(cat "$work/before") $pid"
+  on rm /tmp/leader-slots
+  wait "$waiting" || fail "restart after the wait"
+  expect "and restarts when the gap comes" "$(running_version) $(identity)" "2 $staked"
+  expect "through the validator's own exit" "$(on cat /mnt/solana/ledger/exits)" exit
 
-on systemctl stop sv-validator
-sv restart "-e stub=2" || fail "restart of a stopped validator"
-expect "a stopped validator is started" "$(on systemctl is-active sv-validator) $(identity)" "active $staked"
+  on systemctl stop sv-validator
+  sv restart "-e stub=2" || fail "restart of a stopped validator"
+  expect "a stopped validator is started" "$(on systemctl is-active sv-validator) $(identity)" "active $staked"
 
-on ln -sfn /etc/sv-manager/keys/staked.json /etc/sv-manager/keys/identity.json
-on bash -c "printf $unstaked > /mnt/solana/ledger/running-identity"
-pid=$(main_pid)
-sv restart "-e stub=2" && fail "a restart would have started voting"
-grep -q 'would make it vote' "$work/out" || fail "refusal explains the identity"
-expect "a restart never starts voting by surprise" "$(main_pid)" "$pid"
-on bash -c "printf $staked > /mnt/solana/ledger/running-identity"
+  on ln -sfn /etc/sv-manager/keys/staked.json /etc/sv-manager/keys/identity.json
+  on bash -c "printf $unstaked > /mnt/solana/ledger/running-identity"
+  pid=$(main_pid)
+  sv restart "-e stub=2" && fail "a restart would have started voting"
+  grep -q 'would make it vote' "$work/out" || fail "refusal explains the identity"
+  expect "a restart never starts voting by surprise" "$(main_pid)" "$pid"
+  on bash -c "printf $staked > /mnt/solana/ledger/running-identity"
 
-on touch /mnt/solana/ledger/crash
-sv restart "-e stub=2" && fail "a crash loop was called a success"
-grep -q 'keeps crashing' "$work/out" || fail "crash loop is named"
-step "a crash loop is reported"
-on rm /mnt/solana/ledger/crash; sleep 3
+  on touch /mnt/solana/ledger/crash
+  sv restart "-e stub=2" && fail "a crash loop was called a success"
+  grep -q 'keeps crashing' "$work/out" || fail "crash loop is named"
+  step "a crash loop is reported"
+  on rm /mnt/solana/ledger/crash; sleep 3
 }
 
 port() {
-sv deploy || fail deploy
-sv activate || fail activate
-sv deploy "-e sv_rpc_port=8898" || fail "deploy of another port"
-on bash -c 'echo "[100, 100000]" > /tmp/leader-slots'
-pid=$(main_pid)
-sv restart "-e sv_rpc_port=8898 -e sv_restart_wait_minutes=0" && fail "restarted before a leader slot"
-grep -q 'Nothing changed: the next gap' "$work/out" || fail "the running port is asked"
-expect "a new RPC port does not hide the voting validator" "$(main_pid)" "$pid"
-on rm /tmp/leader-slots
-sv restart "-e sv_rpc_port=8898" || fail "restart with another port"
-sv deploy "" || fail "deploy of the old port"
-sv restart "" || fail "restart with the old port"
-expect "and restarts to the old port again" "$(identity)" "$staked"
+  sv deploy || fail deploy
+  sv activate || fail activate
+  sv deploy "-e sv_rpc_port=8898" || fail "deploy of another port"
+  on bash -c 'echo "[100, 100000]" > /tmp/leader-slots'
+  pid=$(main_pid)
+  sv restart "-e sv_rpc_port=8898 -e sv_restart_wait_minutes=0" && fail "restarted before a leader slot"
+  grep -q 'Nothing changed: the next gap' "$work/out" || fail "the running port is asked"
+  expect "a new RPC port does not hide the voting validator" "$(main_pid)" "$pid"
+  on rm /tmp/leader-slots
+  sv restart "-e sv_rpc_port=8898" || fail "restart with another port"
+  sv deploy "" || fail "deploy of the old port"
+  sv restart "" || fail "restart with the old port"
+  expect "and restarts to the old port again" "$(identity)" "$staked"
 }
 
 # A validator set up by v1 or by hand: a start script, other directories, the staked key at boot.
 migrate() {
-on useradd --create-home --shell /bin/bash solana
-on mkdir -p /mnt/ledger /mnt/ramdisk/accounts /mnt/snapshots /home/solana/.secrets
-on tar -xzf /srv/v1.tar.gz -C /home/solana --strip-components 1
-docker exec -i "$name" bash -e <<'IN'
+  on useradd --create-home --shell /bin/bash solana
+  on mkdir -p /mnt/ledger /mnt/ramdisk/accounts /mnt/snapshots /home/solana/.secrets
+  on tar -xzf /srv/v1.tar.gz -C /home/solana --strip-components 1
+  docker exec -i "$name" bash -e <<'IN'
 cp /srv/cluster/staked.json /home/solana/.secrets/identity.json
 echo "# SOLANA_ALLNODES_ENDPOINTS_OVERRIDE" >> /home/solana/bin/agave-validator
 sed -i s/JitoLabs/HarmonicAgave/ /home/solana/bin/agave-validator
@@ -238,27 +254,27 @@ WantedBy=multi-user.target
 S
 systemctl enable --now solana-validator harmonic-scheduler
 IN
-sleep 2
-old_pid() { on systemctl show -P MainPID solana-validator; }
-active() { on systemctl is-active "$1" || true; }
-sv migrate-back && fail "migrate-back without a migration"
-schedulers() { echo "$(active harmonic-scheduler) $(active sv-builder) $(on pgrep -fc 'bash .*/harmonic-scheduler')"; }
-state() { echo "$(active solana-validator) $(active sv-validator) $(on cat /mnt/ledger/running-identity)"; }
-pid=$(old_pid)
+  sleep 2
+  old_pid() { on systemctl show -P MainPID solana-validator; }
+  active() { on systemctl is-active "$1" || true; }
+  sv migrate-back && fail "migrate-back without a migration"
+  schedulers() { echo "$(active harmonic-scheduler) $(active sv-builder) $(on pgrep -fc 'bash .*/harmonic-scheduler')"; }
+  state() { echo "$(active solana-validator) $(active sv-validator) $(on cat /mnt/ledger/running-identity)"; }
+  pid=$(old_pid)
 
-sv deploy && fail "deploy next to another validator"
-grep -q 'make migrate' "$work/out" || fail "refusal names migrate"
-step "deploy refuses a host with another validator"
+  sv deploy && fail "deploy next to another validator"
+  grep -q 'make migrate' "$work/out" || fail "refusal names migrate"
+  step "deploy refuses a host with another validator"
 
-sv migrate "" DRYRUN=1 && fail "differences were ignored"
-for text in 'sv_ledger_dir: /mnt/ledger' 'commission_bps: ' 'shred-receiver-address: 192.0.2.9:20000 64.130.53.76:8001' \
-  'no-port-check' 'sv_client: allnodes-harmonic' 'sv_builder: harmonic' 'cores: auto' 'variable METRICS'; do
-  grep -q -- "$text" "$work/out" || fail "report shows $text"
-done
-grep -q password "$work/out" && fail "the report shows a secret"
-step "every setting that would get lost is reported"
+  sv migrate "" DRYRUN=1 && fail "differences were ignored"
+  for text in 'sv_ledger_dir: /mnt/ledger' 'commission_bps: ' 'shred-receiver-address: 192.0.2.9:20000 64.130.53.76:8001' \
+    'no-port-check' 'sv_client: allnodes-harmonic' 'sv_builder: harmonic' 'cores: auto' 'variable METRICS'; do
+    grep -q -- "$text" "$work/out" || fail "report shows $text"
+  done
+  grep -q password "$work/out" && fail "the report shows a secret"
+  step "every setting that would get lost is reported"
 
-cat > "$work/legacy.yml" <<'Y'
+  cat > "$work/legacy.yml" <<'Y'
 sv_ledger_dir: /mnt/ledger
 sv_accounts_dir: /mnt/ramdisk/accounts
 sv_snapshots_dir: /mnt/snapshots
@@ -270,111 +286,113 @@ sv_xdp: {cores: auto}
 sv_environment: {METRICS: password}
 sv_migrate_accept: [--no-port-check, --limit-blockstore-size]
 Y
-sv migrate "-e @$work/legacy.yml" DRYRUN=1 || fail "preview"
-expect "the preview changes nothing" "$(old_pid) $(on ls /opt)" "$pid "
+  sv migrate "-e @$work/legacy.yml" DRYRUN=1 || fail "preview"
+  expect "the preview changes nothing" "$(old_pid) $(on ls /opt)" "$pid "
 
-on bash -c 'echo "[100, 100000]" > /tmp/leader-slots'
-sv migrate "-e @$work/legacy.yml -e sv_restart_wait_minutes=0" && fail "switched before a leader slot"
-grep -q 'solana-validator.service runs as before' "$work/out" || fail "refusal names the running service"
-expect "the old validator runs until a leader gap" "$(old_pid) $(state)" "$pid active inactive $staked"
-on rm /tmp/leader-slots
+  on bash -c 'echo "[100, 100000]" > /tmp/leader-slots'
+  sv migrate "-e @$work/legacy.yml -e sv_restart_wait_minutes=0" && fail "switched before a leader slot"
+  grep -q 'solana-validator.service runs as before' "$work/out" || fail "refusal names the running service"
+  expect "the old validator runs until a leader gap" "$(old_pid) $(state)" "$pid active inactive $staked"
+  on rm /tmp/leader-slots
 
-on mkdir -p /etc/systemd/system/sv-validator.service.d
-on bash -c 'printf "[Unit]\nRequires=missing.service\n" > /etc/systemd/system/sv-validator.service.d/broken.conf'
-sv migrate "-e @$work/legacy.yml" && fail "a failed start was called a success"
-grep -q 'solana-validator.service runs again' "$work/out" || fail "the report says what runs"
-sleep 2
-expect "the old validator returns if the new one cannot start" "$(state) $(schedulers)" "active inactive $staked active inactive 1"
-on rm /etc/systemd/system/sv-validator.service.d/broken.conf
+  on mkdir -p /etc/systemd/system/sv-validator.service.d
+  on bash -c 'printf "[Unit]\nRequires=missing.service\n" > /etc/systemd/system/sv-validator.service.d/broken.conf'
+  sv migrate "-e @$work/legacy.yml" && fail "a failed start was called a success"
+  grep -q 'solana-validator.service runs again' "$work/out" || fail "the report says what runs"
+  sleep 2
+  expect "the old validator returns if the new one cannot start" "$(state) $(schedulers)" "active inactive $staked active inactive 1"
+  on rm /etc/systemd/system/sv-validator.service.d/broken.conf
 
-sv migrate "-e @$work/legacy.yml" || fail migrate
-expect "migrate keeps the voting identity" "$(state)" "inactive active $staked"
-sleep 2
-expect "only the new scheduler runs" "$(schedulers) $(on systemctl is-enabled harmonic-scheduler || true)" "inactive active 1 disabled"
-on cat /tmp/harmonic-scheduler | grep -q -- '--strategy fifo' || fail "the strategy is kept"
-on systemctl start solana-validator && fail "the old service could still start"
-expect "the old service is blocked" "$(on systemctl is-enabled solana-validator || true) $(state)" "disabled inactive active $staked"
-sv deploy "-e @$work/legacy.yml" || fail "deploy after migrate"
-grep -Eq 'changed=0 ' "$work/out" || fail "deploy after migrate changed something"
-step "deploy after migrate changes nothing"
-on grep -q '^pool time.cloudflare.com' /etc/chrony/chrony.conf || fail "chrony follows the builder"
-step "chrony gets the settings of the builder"
-expect "XDP gets its capabilities" "$(on bash -c 'grep CapEff /proc/$(systemctl show -P MainPID sv-validator)/status')" \
-  "$(printf 'CapEff:\t000000c000003000')"
+  sv migrate "-e @$work/legacy.yml" || fail migrate
+  expect "migrate keeps the voting identity" "$(state)" "inactive active $staked"
+  sleep 2
+  expect "only the new scheduler runs" "$(schedulers) $(on systemctl is-enabled harmonic-scheduler || true)" "inactive active 1 disabled"
+  on cat /tmp/harmonic-scheduler | grep -q -- '--strategy fifo' || fail "the strategy is kept"
+  on systemctl start solana-validator && fail "the old service could still start"
+  expect "the old service is blocked" "$(on systemctl is-enabled solana-validator || true) $(state)" "disabled inactive active $staked"
+  sv deploy "-e @$work/legacy.yml" || fail "deploy after migrate"
+  grep -Eq 'changed=0 ' "$work/out" || fail "deploy after migrate changed something"
+  step "deploy after migrate changes nothing"
+  on grep -q '^pool time.cloudflare.com' /etc/chrony/chrony.conf || fail "chrony follows the builder"
+  step "chrony gets the settings of the builder"
+  expect "XDP gets its capabilities" "$(on bash -c 'grep CapEff /proc/$(systemctl show -P MainPID sv-validator)/status')" \
+    "$(printf 'CapEff:\t000000c000003000')"
 
-sv migrate "-e @$work/legacy.yml" || fail "second migrate"
-grep -q 'already runs this validator' "$work/out" || fail "second migrate explains itself"
-step "a second migrate changes nothing"
+  sv migrate "-e @$work/legacy.yml" || fail "second migrate"
+  grep -q 'already runs this validator' "$work/out" || fail "second migrate explains itself"
+  step "a second migrate changes nothing"
+  sv migrate "-e @$work/legacy.yml -e sv_resume_staked=false" || fail "migrate of a failover host"
+  expect "a repeat makes a failover host boot unstaked" "$(on readlink /etc/sv-manager/keys/identity.json)" /etc/sv-manager/keys/unstaked.json
 
-sv migrate-back "-e @$work/legacy.yml" || fail migrate-back
-sv migrate-back "-e @$work/legacy.yml" || fail "second migrate-back"
-expect "migrate-back returns to the old service" "$(state) $(schedulers)" "active inactive $staked active inactive 1"
-on systemctl start sv-validator && fail "two validators could run"
-expect "and blocks the new one" "$(on systemctl is-enabled sv-validator || true) $(state)" "disabled active inactive $staked"
+  sv migrate-back "-e @$work/legacy.yml" || fail migrate-back
+  sv migrate-back "-e @$work/legacy.yml" || fail "second migrate-back"
+  expect "migrate-back returns to the old service" "$(state) $(schedulers)" "active inactive $staked active inactive 1"
+  on systemctl start sv-validator && fail "two validators could run"
+  expect "and blocks the new one" "$(on systemctl is-enabled sv-validator || true) $(state)" "disabled active inactive $staked"
 }
 
 settings() {
-sv deploy "-e sv_buildr=jito" && fail "a misspelled variable was ignored"
-grep -q 'did you mean sv_builder' "$work/out" || fail "the right name is suggested"
-step "a misspelled variable is refused"
-echo '{"sv_xdp": {"cores": "auto", "interface": "eth9"}}' > "$work/xdp.json"
-sv deploy "-e @$work/xdp.json" && fail "XDP on a missing interface"
-grep -q 'no network interface eth9' "$work/out" || fail "the missing interface is named"
-step "XDP needs an existing interface"
-on bash -c 'printf "#!/bin/sh\necho RX: 8192; echo Current hardware settings:; echo RX: 511; echo TX: 512\n" > /usr/local/sbin/ethtool'
-on chmod +x /usr/local/sbin/ethtool
-echo '{"sv_xdp": {"cores": "auto", "zero_copy": true}}' > "$work/xdp.json"
-sv deploy "-e @$work/xdp.json" && fail "zero-copy with odd rings"
-grep -q 'eth0 has 511\.' "$work/out" || fail "the ring size is named"
-step "zero-copy XDP needs rings that are a power of two"
+  sv deploy "-e sv_buildr=jito" && fail "a misspelled variable was ignored"
+  grep -q 'did you mean sv_builder' "$work/out" || fail "the right name is suggested"
+  step "a misspelled variable is refused"
+  echo '{"sv_xdp": {"cores": "auto", "interface": "eth9"}}' > "$work/xdp.json"
+  sv deploy "-e @$work/xdp.json" && fail "XDP on a missing interface"
+  grep -q 'no network interface eth9' "$work/out" || fail "the missing interface is named"
+  step "XDP needs an existing interface"
+  on bash -c 'printf "#!/bin/sh\necho RX: 8192; echo Current hardware settings:; echo RX: 511; echo TX: 512\n" > /usr/local/sbin/ethtool'
+  on chmod +x /usr/local/sbin/ethtool
+  echo '{"sv_xdp": {"cores": "auto", "zero_copy": true}}' > "$work/xdp.json"
+  sv deploy "-e @$work/xdp.json" && fail "zero-copy with odd rings"
+  grep -q 'eth0 has 511\.' "$work/out" || fail "the ring size is named"
+  step "zero-copy XDP needs rings that are a power of two"
 
-echo '{"sv_environment": {"TRICKY": "zebra \"b\" \\c $d"}}' > "$work/environment.json"
-sv deploy "-vv --diff -e @$work/environment.json" || fail "deploy with a variable"
-grep -q zebra "$work/out" && fail "the output shows a value"
-expect "the validator gets the exact value of a variable" \
-  "$(on bash -c 'tr "\0" "\n" < /proc/$(systemctl show -P MainPID sv-validator)/environ | grep TRICKY')" 'TRICKY=zebra "b" \c $d'
-on touch /var/log/sv-manager/validator.log
-on logrotate --force /etc/logrotate.d/sv-manager
-sleep 1
-expect "log rotation tells the validator to reopen its log" "$(on cat /mnt/solana/ledger/reopened)" yes
+  echo '{"sv_environment": {"TRICKY": "zebra \"b\" \\c $d"}}' > "$work/environment.json"
+  sv deploy "-vv --diff -e @$work/environment.json" || fail "deploy with a variable"
+  grep -q zebra "$work/out" && fail "the output shows a value"
+  expect "the validator gets the exact value of a variable" \
+    "$(on bash -c 'tr "\0" "\n" < /proc/$(systemctl show -P MainPID sv-validator)/environ | grep TRICKY')" 'TRICKY=zebra "b" \c $d'
+  on touch /var/log/sv-manager/validator.log
+  on logrotate --force /etc/logrotate.d/sv-manager
+  sleep 1
+  expect "log rotation tells the validator to reopen its log" "$(on cat /mnt/solana/ledger/reopened)" yes
 }
 
 sidecar() {
-printf 'sv_builder: stub-sidecar\n' > "$work/builder.yml"
-sv deploy "-e @$work/builder.yml" || fail deploy
-sleep 2
-expect "sidecar gets the validator's own TPU" "$(on cat /mnt/solana/ledger/sidecar-config)" "tpu = 10.0.0.1:8009 10.0.0.1:8010"
-on systemctl kill -s KILL sv-builder; sleep 4
-expect "a sidecar crash restores the TPU" "$(on cat /mnt/solana/ledger/restored)" restored
-expect "and the sidecar returns" "$(on systemctl is-active sv-builder)" active
-sv builder-stop "-e @$work/builder.yml" || fail builder-stop
-expect "builder-stop keeps the validator" "$(on systemctl is-active sv-validator)" active
-expect "builder-stop stops the sidecar" "$(on systemctl is-active sv-builder || true)" inactive
+  printf 'sv_builder: stub-sidecar\n' > "$work/builder.yml"
+  sv deploy "-e @$work/builder.yml" || fail deploy
+  sleep 2
+  expect "sidecar gets the validator's own TPU" "$(on cat /mnt/solana/ledger/sidecar-config)" "tpu = 10.0.0.1:8009 10.0.0.1:8010"
+  on systemctl kill -s KILL sv-builder; sleep 4
+  expect "a sidecar crash restores the TPU" "$(on cat /mnt/solana/ledger/restored)" restored
+  expect "and the sidecar returns" "$(on systemctl is-active sv-builder)" active
+  sv builder-stop "-e @$work/builder.yml" || fail builder-stop
+  expect "builder-stop keeps the validator" "$(on systemctl is-active sv-validator)" active
+  expect "builder-stop stops the sidecar" "$(on systemctl is-active sv-builder || true)" inactive
 }
 
 host() {
-on truncate -s 400M /srv/empty.img /srv/data.img
-empty=$(on losetup --find --show /srv/empty.img)
-data=$(on losetup --find --show /srv/data.img)
-on mkfs.ext4 -q "$data"
-echo "{\"sv_disks\": [{\"device\": \"$data\", \"path\": \"/mnt/solana\"}]}" > "$work/disks.json"
-sv deploy "-e @$work/disks.json" && fail "a disk with data was accepted"
-grep -q 'never formats a disk that holds data' "$work/out" || fail "refusal explains itself"
-expect "a disk with data is left alone" "$(on blkid -o value -s TYPE "$data")" ext4
-echo "{\"sv_disks\": [{\"device\": \"$empty\", \"path\": \"/mnt/solana\"}]}" > "$work/disks.json"
-sv deploy "-e @$work/disks.json" || fail "deploy with an empty disk"
-expect "an empty disk is formatted and mounted" "$(on findmnt -no SOURCE,FSTYPE /mnt/solana)" "$empty xfs"
-sv deploy "-e @$work/disks.json" || fail "second deploy"
-grep -Eq 'changed=0 ' "$work/out" || fail "second deploy changed something"
-step "a mounted disk is not touched again"
+  on truncate -s 400M /srv/empty.img /srv/data.img
+  empty=$(on losetup --find --show /srv/empty.img)
+  data=$(on losetup --find --show /srv/data.img)
+  on mkfs.ext4 -q "$data"
+  echo "{\"sv_disks\": [{\"device\": \"$data\", \"path\": \"/mnt/solana\"}]}" > "$work/disks.json"
+  sv deploy "-e @$work/disks.json" && fail "a disk with data was accepted"
+  grep -q 'never formats a disk that holds data' "$work/out" || fail "refusal explains itself"
+  expect "a disk with data is left alone" "$(on blkid -o value -s TYPE "$data")" ext4
+  echo "{\"sv_disks\": [{\"device\": \"$empty\", \"path\": \"/mnt/solana\"}]}" > "$work/disks.json"
+  sv deploy "-e @$work/disks.json" || fail "deploy with an empty disk"
+  expect "an empty disk is formatted and mounted" "$(on findmnt -no SOURCE,FSTYPE /mnt/solana)" "$empty xfs"
+  sv deploy "-e @$work/disks.json" || fail "second deploy"
+  grep -Eq 'changed=0 ' "$work/out" || fail "second deploy changed something"
+  step "a mounted disk is not touched again"
 
-on bash -c 'apt-get install -qq openssh-server; mkdir -p /run/sshd; systemctl disable --now ssh.socket ssh.service; /usr/sbin/sshd -p 2222' >/dev/null 2>&1
-sv deploy "-e @$work/disks.json -e {\\\"sv_firewall\\\":true}" || fail "deploy with the firewall"
-expect "the firewall opens the real SSH port and the validator's ports" \
-  "$(on ufw show added | grep -o 'allow .*' | sort | tr '\n' ';')" \
-  "allow 2222/tcp;allow 8000:8030/tcp;allow 8000:8030/udp;"
-on ufw status verbose | grep -q 'deny (incoming)' || fail "other traffic is denied"
-step "other incoming traffic is denied"
+  on bash -c 'apt-get install -qq openssh-server; mkdir -p /run/sshd; systemctl disable --now ssh.socket ssh.service; /usr/sbin/sshd -p 2222' >/dev/null 2>&1
+  sv deploy "-e @$work/disks.json -e {\\\"sv_firewall\\\":true}" || fail "deploy with the firewall"
+  expect "the firewall opens the real SSH port and the validator's ports" \
+    "$(on ufw show added | grep -o 'allow .*' | sort | tr '\n' ';')" \
+    "allow 2222/tcp;allow 8000:8030/tcp;allow 8000:8030/udp;"
+  on ufw status verbose | grep -q 'deny (incoming)' || fail "other traffic is denied"
+  step "other incoming traffic is denied"
 }
 
 "$scenario"

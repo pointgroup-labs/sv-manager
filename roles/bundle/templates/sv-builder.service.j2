@@ -1,7 +1,6 @@
 # Written by sv-manager
 {% set sidecar = sv_plan.sidecar %}
 {% set config = '/run/sv-builder/config' %}
-{% set words = {'{binary}': sv_sidecar_binary, '{config}': config} %}
 [Unit]
 Description=Block builder sidecar ({{ sv_plan.builder }})
 After=sv-validator.service
@@ -16,11 +15,11 @@ RuntimeDirectoryPreserve=yes
 {% if sidecar.config is defined %}
 ExecStartPre={{ sv_root }}/current/builder-config {{ sv_root }}/current/builder.conf {{ config }}
 {% endif %}
-ExecStart={{ sidecar.start | replace('{binary}', words['{binary}']) | replace('{config}', words['{config}']) }}{% for word in sidecar.argv %} {{ word | replace('%', '%%') | replace('$', '$$') | to_json }}{% endfor %}
+ExecStart={{ sidecar.start | replace('{binary}', sv_sidecar_binary) | replace('{config}', config) }}{% for word in sidecar.argv %} {{ word | replace('%', '%%') | replace('$', '$$') | to_json }}{% endfor %}
 
 {% if sidecar.stop_post is defined %}
 # Runs after a crash too.
-ExecStopPost={{ sidecar.stop_post | replace('{binary}', words['{binary}']) | replace('{config}', words['{config}']) }}
+ExecStopPost={{ sidecar.stop_post | replace('{binary}', sv_sidecar_binary) | replace('{config}', config) }}
 {% endif %}
 Restart=always
 RestartSec=2

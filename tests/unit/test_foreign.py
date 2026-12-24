@@ -2,6 +2,7 @@ import hashlib
 import json
 
 import pytest
+
 from foreign import (
     compare,
     compare_client,
@@ -16,8 +17,7 @@ from foreign import (
     xdp,
 )
 from handover import judge
-from service import as_running
-
+from service import as_running, is_same_file
 from solana import Refused
 
 OLD = {"--ledger": ["/l"], "--accounts": ["/a"], "--snapshots": ["/s"], "--identity": ["/k"]}
@@ -55,8 +55,8 @@ def test_settings_with_a_variable_are_suggested_by_name():
     _, problems, inventory = compare(old, {**OLD, "--rpc-port": ["8899"], "--commission-bps": ["800"]})
     assert len(problems) == 3
     assert inventory == {
-        "sv_rpc_port": "9999",
-        "sv_client_options": {"commission_bps": "500"},
+        "sv_rpc_port": 9999,
+        "sv_client_options": {"commission_bps": 500},
         "sv_tpu": {"mode": "relayer", "relayer_url": "http://r"},
     }
 
@@ -144,10 +144,16 @@ def test_a_builder_process_is_found_and_compared(tmp_path):
     (found,) = sidecars(["harmonic-scheduler"], tmp_path)
     assert (found["name"], found["unit"]) == ("harmonic-scheduler", "hs.service")
     new = ["--strategy", "fba", "--remote-tpu-url", "http://t"]
-    _, problems, _ = compare_sidecar(found, new, "harmonic")
+    _, problems, _ = compare_sidecar(found, "harmonic-scheduler", new, "harmonic")
     assert len(problems) == 1 and "mrev -> fba" in problems[0]
-    assert not compare_sidecar(found, new, "harmonic", ["--strategy"])[1]
-    assert compare_sidecar(found, [], "harmonic")[2] == {"sv_builder": "harmonic"}
+    assert not compare_sidecar(found, "harmonic-scheduler", new, "harmonic", ["--strategy"])[1]
+    assert compare_sidecar(found, "", [], "harmonic")[2] == {"sv_builder": "harmonic"}
+    assert not compare_sidecar(found, "", [], "harmonic", ["harmonic-scheduler"])[1]
+
+
+def test_a_builder_process_without_flags_is_still_the_same():
+    found = {"name": "connector", "unit": "c.service", "argv": ["config.toml"]}
+    assert compare_sidecar(found, "connector", [], "gravity") == ([], [], {})
 
 
 def test_losing_xdp_is_a_problem():
@@ -194,9 +200,28 @@ def test_units_looks_into_start_scripts(tmp_path):
     (tmp_path / "sol.service").write_text(f"[Service]\nExecStart={script}\n")
     for number, start in enumerate((f"/bin/bash {script}", f"/usr/bin/taskset -c 1 {script}")):
         (tmp_path / f"wrapped{number}.service").write_text(f"[Service]\nExecStart={start}\n")
-    (tmp_path / "exporter.service").write_text("[Service]\nExecStart=/bin/exporter --bin agave-validator\n")
+    exporter = f"/bin/exporter --bin agave-validator --token {'x' * 300}"
+    (tmp_path / "exporter.service").write_text(f"[Service]\nExecStart={exporter}\n")
     (tmp_path / "sv-validator.service").write_text(f"[Service]\nExecStart={script}\n")
     assert units([tmp_path]) == ["sol.service", "wrapped0.service", "wrapped1.service"]
+
+
+NOBODY = {"current": [], "delinquent": []}
+
+
+def test_a_handover_never_starts_another_voter():
+    node = {
+        "staked_pubkey": "New",
+        "target_boots_as": "Old",
+        "source": "a",
+        "target": "b",
+        "cluster_rpc": "c",
+    }
+    votes = {"current": [], "delinquent": [{"votePubkey": "V", "nodePubkey": "Old", "lastVote": 1}]}
+    for running in ("New", "Unstaked", None):
+        with pytest.raises(Refused, match="has a vote account"):
+            judge(node, running, call=lambda *_: votes)
+    assert judge(node, None, call=lambda *_: NOBODY)[0] is True
 
 
 def test_a_handover_never_starts_voting():
@@ -209,7 +234,7 @@ def test_a_handover_never_silences_an_unknown_voter():
     node = {"staked_pubkey": "Me", "target_boots_as": "Unstaked", "source": "a", "target": "b"}
     account = {"votePubkey": "V", "nodePubkey": "Other", "lastVote": 1}
     votes = {"current": [account], "delinquent": []}
-    node |= {"local_rpc": "l", "vote_account": "V"}
+    node |= {"local_rpc": "l", "cluster_rpc": "c", "votes_for": "V"}
     with pytest.raises(Refused, match="votes as Other"):
         judge(node, "Other", call=lambda *_: votes)
     account["nodePubkey"] = "Me"
@@ -217,10 +242,24 @@ def test_a_handover_never_silences_an_unknown_voter():
 
 
 def test_the_running_process_knows_its_port_better_than_the_inventory():
-    node = {"local_rpc": "http://127.0.0.1:1", "ledger": "/new"}
-    running = as_running(node, {"argv": ["--rpc-port", "8899", "--ledger", "/old"]})
-    assert running == {"local_rpc": "http://127.0.0.1:8899", "ledger": "/old"}
-    assert as_running(node, None) == node
+    node = {"local_rpc": "http://127.0.0.1:1", "ledger": "/new", "vote_account": "New"}
+    running = as_running(node, {"argv": ["--rpc-port", "8899", "--ledger", "/old", "--vote-account", "Old"]})
+    assert running == {
+        "local_rpc": "http://127.0.0.1:8899",
+        "ledger": "/old",
+        "vote_account": "New",
+        "votes_for": "Old",
+    }
+    assert as_running(node, None) == {**node, "votes_for": "New"}
+
+
+def test_a_replaced_program_is_not_the_running_one(tmp_path):
+    for name in ("running", "replaced"):
+        (tmp_path / name).write_text(name)
+    (tmp_path / "exe").symlink_to(tmp_path / "running")
+    assert is_same_file(tmp_path / "running", tmp_path / "exe")
+    assert not is_same_file(tmp_path / "replaced", tmp_path / "exe")
+    assert not is_same_file(tmp_path / "deleted", tmp_path / "exe")
 
 
 def test_a_dead_source_is_replaced_only_if_nobody_votes():

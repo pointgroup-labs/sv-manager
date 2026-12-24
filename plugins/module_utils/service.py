@@ -6,9 +6,13 @@ import shutil
 import tempfile
 
 try:
-    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.foreign import parse, processes
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.foreign import (
+        parse,
+        processes,
+        pubkey,
+    )
 except ImportError:  # unit tests import the file directly
-    from foreign import parse, processes
+    from foreign import parse, processes, pubkey
 
 UNITS = "/etc/systemd/system"
 VALIDATOR = "sv-validator.service"
@@ -20,14 +24,27 @@ def process_of(unit):
 
 
 def as_running(node, process):
-    """Return `node` with the RPC port and ledger the process uses; the inventory may have changed since."""
+    """Return `node` with what the process uses; the inventory may have changed since.
+
+    `vote_account` stays the one of the inventory, `votes_for` is the one of the process.
+    """
     flags = parse(process["argv"]) if process else {}
     node = dict(node)
     if flags.get("--rpc-port"):
         node["local_rpc"] = f"http://127.0.0.1:{flags['--rpc-port'][0]}"
     if flags.get("--ledger"):
         node["ledger"] = flags["--ledger"][0]
+    node["votes_for"] = (
+        pubkey(flags["--vote-account"][0]) if flags.get("--vote-account") else node.get("vote_account")
+    )
     return node
+
+
+def is_same_file(program, image):
+    try:
+        return os.path.samefile(program, image)
+    except OSError:
+        return False
 
 
 def run_as_owner(module, process, *arguments):
@@ -35,7 +52,7 @@ def run_as_owner(module, process, *arguments):
     user = pwd.getpwuid(process["uid"]).pw_name
     with tempfile.TemporaryDirectory(dir="/var/tmp") as directory:
         program = process["program"]
-        if not os.path.isfile(program):  # an upgrade deleted it, the kernel still has it
+        if not is_same_file(program, process["image"]):  # an upgrade replaced it, the kernel still has it
             os.chmod(directory, 0o755)
             program = shutil.copyfile(process["image"], f"{directory}/{os.path.basename(program)}")
             os.chmod(program, 0o755)

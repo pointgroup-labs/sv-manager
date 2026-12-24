@@ -3,7 +3,7 @@
   ansible.builtin.import_playbook: confirm.yml
 
 - name: Take over a validator that another tool installed
-  hosts: "{{ sv_hosts | default('all') }}"
+  hosts: all
   become: true
   serial: 1
   any_errors_fatal: true
@@ -27,6 +27,14 @@
         msg: sv-manager already runs this validator.
       when: &migrated sv_migrated.stat.exists and sv_now.active
 
+    # An interrupted migration may have ended before it did this.
+    - name: Boot unstaked, as this host belongs to a failover pair
+      ansible.builtin.file: &boot_unstaked
+        src: "{{ sv_unstaked_identity }}"
+        dest: "{{ sv_identity_link }}"
+        state: link
+      when: sv_migrated.stat.exists and sv_now.active and not sv_resume_staked | bool
+
     - name: Stop here
       ansible.builtin.meta: end_host
       when: *migrated
@@ -37,6 +45,7 @@
         user: "{{ sv_user }}"
         client: ["{{ sv_plan.client }}", "{{ sv_plan.version }}"]
         clients: "{{ sv_plan.clients }}"
+        sidecar: "{{ sv_plan.sidecar.process if sv_plan.sidecar is not none else '' }}"
         sidecar_argv: "{{ sv_plan.sidecar.argv if sv_plan.sidecar is not none else [] }}"
         sidecar_processes: "{{ sv_plan.sidecar_processes }}"
         environment: "{{ dict(sv_environment.keys() | zip(sv_environment.values() | map('string') | map('hash', 'sha256'))) }}"
@@ -156,10 +165,7 @@
 
     # Before the long wait below, which the operator may cancel.
     - name: Boot unstaked from now on, as this host belongs to a failover pair
-      ansible.builtin.file:
-        src: "{{ sv_unstaked_identity }}"
-        dest: "{{ sv_identity_link }}"
-        state: link
+      ansible.builtin.file: *boot_unstaked
       when: not sv_resume_staked | bool
 
     - name: See the validator come back

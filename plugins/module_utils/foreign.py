@@ -122,10 +122,13 @@ def units(directories=("/etc/systemd/system", "/lib/systemd/system")):
             commands = re.findall(r"^ExecStart=[-@:+!]*(.+)", text, re.M)
             for word in " ".join(commands).split():
                 script = pathlib.Path(word.strip("'\""))
-                if script.is_file() and script.stat().st_size < 1_000_000:
-                    content = script.read_bytes()
-                    if content.startswith(b"#!"):
-                        text += content.decode(errors="replace")
+                try:
+                    small = script.is_file() and script.stat().st_size < 1_000_000
+                    content = script.read_bytes() if small else b""
+                except OSError:
+                    continue  # not a path, such as a long token
+                if content.startswith(b"#!"):
+                    text += content.decode(errors="replace")
             starts_agave = re.search(r"\b(agave|solana)-validator\b", text) and "--identity" in text
             if starts_agave or re.search(r"\b(fdctl|firedancer)\b.*\brun\b", text):
                 names.add(path.name)
@@ -172,10 +175,13 @@ def identify(image, reported, clients):
     return client, version
 
 
-def compare_sidecar(old, new, builder, accepted=()):
-    """Like `compare`, for the flags of a builder's process. `new` is empty if the plan has none."""
-    if not new:
-        return [], [f"{old['name']}: runs beside this validator -> gone"], {"sv_builder": builder}
+def compare_sidecar(old, process, new, builder, accepted=()):
+    """Like `compare`, for a builder's process. The plan runs `process` with the command line `new`."""
+    if old["name"] != process:
+        change = f"{old['name']}: runs beside this validator -> gone"
+        if old["name"] in accepted:
+            return [f"{change} (accepted)"], [], {}
+        return [], [change], {"sv_builder": builder}
     notes, problems, new = [], [], parse(new)
     for flag, values in sorted(parse(old["argv"]).items()):
         flag = {"--relayer-url": "--remote-tpu-url"}.get(flag, flag)
@@ -256,6 +262,7 @@ def compare(old, new, accepted=(), versions=("0.0", "0.0")):
         return " ".join(values) if values else "on"
 
     def suggest(flag, values):
+        values = [int(v) if re.fullmatch("0|[1-9][0-9]*", v) else v for v in values]
         value = True if not values else values[0] if len(values) == 1 else values
         name, _, key = VARIABLES.get(flag, f"sv_flags.{flag}").partition(".")
         if not key:
@@ -283,7 +290,10 @@ def compare(old, new, accepted=(), versions=("0.0", "0.0")):
         if flag in accepted and flag not in NEVER_ACCEPTED:
             notes.append(f"{change} (accepted)")
         elif flag in BUILDERS and flag not in new:
-            problems.append(f"{flag}: this validator works with {BUILDERS[flag]}; choose a sv_builder for it")
+            problems.append(
+                f"{flag}: this validator works with {BUILDERS[flag]}, the planned builder does not. "
+                f"Choose another sv_builder, or give it up with sv_migrate_accept: [{flag}]"
+            )
         elif flag in CLUSTER_FLAGS and flag in new:
             notes.append(change)
         else:

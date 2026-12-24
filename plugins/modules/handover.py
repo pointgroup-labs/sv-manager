@@ -35,6 +35,7 @@ try:
     from ansible.module_utils.basic import AnsibleModule
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.foreign import processes
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.service import (
+        UNITS,
         VALIDATOR,
         as_running,
         process_of,
@@ -48,20 +49,24 @@ try:
         is_voter,
         moment,
         rpc,
+        votes_anywhere,
     )
 except ImportError:  # unit tests import the file directly
     from foreign import processes
-
-    from solana import Refused, RpcError, check_vote_is_idle, is_voter, moment, rpc
+    from solana import Refused, RpcError, check_vote_is_idle, is_voter, moment, rpc, votes_anywhere
 
 
 def block_file(unit):
-    return pathlib.Path(f"/etc/systemd/system/{unit}.d/sv-manager-blocked.conf")
+    return pathlib.Path(f"{UNITS}/{unit}.d/sv-manager-blocked.conf")
 
 
 def judge(node, running, call=rpc, idle=check_vote_is_idle):
     """Return `(ready, reason, seconds)`, or raise Refused if the change could alter who votes."""
     staked, target = node["staked_pubkey"], node["target_boots_as"]
+    if target != staked and votes_anywhere(node, target, call):
+        raise Refused(
+            f"{node['target']} would start as {target}, which has a vote account but is not in keys/"
+        )
     if running is None:
         if target == staked:
             idle(node, staked)
@@ -156,19 +161,23 @@ def main():
         module.fail_json(msg=f"{source} still runs after `systemctl stop`; {target} was not started.")
 
     allow(target)
-    code, output, error = systemctl("start", target, check=False)
+    # Enabled first, so that a reboot in between starts it too.
+    for verb in ("enable", "start"):
+        code, output, error = systemctl(verb, target, check=False)
+        if code != 0:
+            break
     if code != 0:
+        systemctl("disable", target, check=False)
         block(target)
         allow(source)
         systemctl("start", source)
         start_sidecar(node["sidecar"])
         module.fail_json(msg=f"systemd could not start {target}; {source} runs again: {error or output}")
     systemctl("disable", source, check=False)
-    systemctl("enable", target)
     if target == VALIDATOR:
         sync_sidecar(module, node["root"])
     start_sidecar(node["target_sidecar"])
-    module.exit_json(changed=True, done=True, ready=True, reason=reason, wait_seconds=0, restarts=0)
+    module.exit_json(changed=True, done=True, ready=True, reason=reason, wait_seconds=0)
 
 
 if __name__ == "__main__":

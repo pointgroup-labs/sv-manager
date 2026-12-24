@@ -1,6 +1,6 @@
 ---
 - name: Show the state of every node
-  hosts: "{{ sv_hosts | default('all') }}"
+  hosts: all
   become: true
   gather_facts: false
   roles:

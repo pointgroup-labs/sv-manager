@@ -160,7 +160,6 @@ def main():
         ready=True,
         reason=reason,
         wait_seconds=0,
-        bundle=os.path.basename(target),
         restarts=int(systemctl("show", "--property", "NRestarts", "--value", VALIDATOR)),
     )
 

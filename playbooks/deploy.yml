@@ -3,7 +3,7 @@
   ansible.builtin.import_playbook: confirm.yml
 
 - name: Install and stage; start only a validator that never ran
-  hosts: "{{ sv_hosts | default('all') }}"
+  hosts: all
   become: true
   serial: 1
   any_errors_fatal: true

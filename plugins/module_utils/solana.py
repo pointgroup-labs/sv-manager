@@ -52,8 +52,14 @@ def read_vote(url, vote_account, call=rpc):
 
 def is_voter(node, running, call=rpc):
     """Say whether the identity `running` votes for the vote account, whatever the inventory calls it."""
-    state = read_vote(node["local_rpc"], node["vote_account"], call)
+    state = read_vote(node["local_rpc"], node["votes_for"], call)
     return running == node["staked_pubkey"] or bool(state and state[0] == running)
+
+
+def votes_anywhere(node, identity, call=rpc):
+    """Say whether the cluster knows any vote account of `identity`."""
+    accounts = call(node["cluster_rpc"], "getVoteAccounts", [{"keepUnstakedDelinquents": True}])
+    return any(a["nodePubkey"] == identity for a in accounts["current"] + accounts["delinquent"])
 
 
 def _sample(call, url, vote_account):
