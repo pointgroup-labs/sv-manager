@@ -1,0 +1,9 @@
+#!/usr/bin/python3
+import json
+import pathlib
+import sys
+
+if sys.argv[1] == "pubkey":
+    print(json.loads(pathlib.Path(sys.argv[2]).read_text())["pubkey"])
+else:
+    pathlib.Path(sys.argv[-1]).write_text('{"pubkey": "UnstakedPubkey"}')

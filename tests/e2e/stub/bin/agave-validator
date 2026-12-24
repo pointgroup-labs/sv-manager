@@ -1,0 +1,66 @@
+#!/usr/bin/python3
+"""Stands in for agave-validator: same command line, a fake RPC, no network."""
+import http.server
+import json
+import os
+import pathlib
+import sys
+import time
+
+FLAGS = pathlib.Path(__file__).with_name("flags.txt").read_text()
+argv = sys.argv[1:]
+if argv == ["--help"]:
+    print(FLAGS)
+    sys.exit()
+
+
+def value(flag):
+    return argv[argv.index(flag) + 1]
+
+
+ledger = pathlib.Path(value("--ledger"))
+running = ledger / "running-identity"
+
+
+def pubkey(path):
+    return json.loads(pathlib.Path(path).read_text())["pubkey"]
+
+
+if "contact-info" in argv:
+    if not running.exists():
+        sys.exit("validator is not up")
+    print(json.dumps({"id": running.read_text()}))
+    sys.exit()
+if "set-identity" in argv:
+    running.write_text(pubkey(argv[-1]))
+    sys.exit()
+
+running.write_text(pubkey(value("--identity")))
+staked = pubkey(value("--authorized-voter"))
+
+
+class Rpc(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_POST(self):
+        method = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["method"]
+        slot = int(time.time() * 3)
+        identity = running.read_text()
+        elsewhere = pathlib.Path("/tmp/votes-elsewhere").exists()
+        voting = elsewhere or identity == staked
+        account = {"votePubkey": value("--vote-account"), "nodePubkey": staked,
+                   "lastVote": slot - 2 if voting else 7}
+        me = {"pubkey": identity, "gossip": "10.0.0.1:8001", "tpuQuic": "10.0.0.1:8009",
+              "tpuForwardsQuic": "10.0.0.1:8010"}
+        result = {"getHealth": "ok", "getSlot": slot, "getGenesisHash": "G",
+                  "getIdentity": {"identity": identity}, "getClusterNodes": [me],
+                  "getVoteAccounts": {"current": [account], "delinquent": []}}[method]
+        body = json.dumps({"jsonrpc": "2.0", "id": 1, "result": result}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+http.server.ThreadingHTTPServer(("127.0.0.1", int(value("--rpc-port"))), Rpc).serve_forever()

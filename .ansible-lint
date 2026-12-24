@@ -1,0 +1,6 @@
+---
+profile: production
+exclude_paths: [.ansible, .collections, .github, .venv]
+skip_list:
+  # Hosts are configured with one flat set of sv_* variables that several roles share.
+  - var-naming[no-role-prefix]

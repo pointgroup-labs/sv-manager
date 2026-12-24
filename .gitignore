@@ -8,3 +8,6 @@ __pycache__/
 /inventory/*
 !/inventory/example/
 /keys/
+.ansible/
+.pytest_cache/
+.ruff_cache/

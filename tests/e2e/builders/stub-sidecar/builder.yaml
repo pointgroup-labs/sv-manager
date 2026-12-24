@@ -1,0 +1,8 @@
+default_client: jito
+clients: {jito: ">=4.4.0"}
+flags: {--enable-scheduler-bindings: true}
+sidecar:
+  source: {git: /srv/stub-sidecar, commit: v1, build: cp sidecar.sh built, artifact: built}
+  config: conf.j2
+  start: "{binary} run {config}"
+  stop_post: "{binary} restore {config}"

@@ -1,0 +1,7 @@
+line-length = 110
+extend-exclude = [".collections"]
+[lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+[lint.isort]
+known-third-party = ["ansible", "ansible_collections"]
+known-first-party = ["resolver", "solana", "activate", "status"]
