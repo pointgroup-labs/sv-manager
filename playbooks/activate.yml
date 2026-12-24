@@ -1,0 +1,34 @@
+---
+- name: Guard mainnet
+  ansible.builtin.import_playbook: confirm.yml
+
+- name: Vote with the staked identity
+  hosts: "{{ sv_hosts | default('all') }}"
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  roles:
+    - plan
+  tasks:
+    - name: Read the public keys
+      ansible.builtin.command: "{{ sv_release_dir }}/bin/solana-keygen pubkey {{ item }}"
+      loop: ["{{ sv_staked_identity }}", "{{ sv_unstaked_identity }}"]
+      register: sv_pubkeys
+      changed_when: false
+      check_mode: false
+
+    - name: Switch to the staked identity
+      pointgroup.sv_manager.activate:
+        validator: "{{ sv_release_dir }}/bin/{{ sv_plan.binary }}"
+        ledger: "{{ sv_ledger_dir }}"
+        staked_keypair: "{{ sv_staked_identity }}"
+        staked_pubkey: "{{ sv_pubkeys.results[0].stdout }}"
+        unstaked_pubkey: "{{ sv_pubkeys.results[1].stdout }}"
+        vote_account: "{{ sv_vote_account }}"
+        identity_link: "{{ sv_identity_link }}"
+        resume_staked: "{{ sv_resume_staked }}"
+        local_rpc: "http://127.0.0.1:{{ sv_rpc_port }}"
+        cluster_rpc: "{{ sv_cluster_rpc }}"
+      become: true
+      become_user: "{{ sv_user }}"

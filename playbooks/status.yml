@@ -1,0 +1,20 @@
+---
+- name: Show the state of every node
+  hosts: "{{ sv_hosts | default('all') }}"
+  become: true
+  gather_facts: false
+  roles:
+    - plan
+  tasks:
+    - name: Read the state
+      pointgroup.sv_manager.status:
+        root: "{{ sv_root }}"
+        identity_link: "{{ sv_identity_link }}"
+        vote_account: "{{ sv_vote_account }}"
+        local_rpc: "http://127.0.0.1:{{ sv_rpc_port }}"
+        cluster_rpc: "{{ sv_cluster_rpc }}"
+      register: sv_status
+
+    - name: Show it
+      ansible.builtin.debug:
+        msg: "{{ sv_status.lines }}"

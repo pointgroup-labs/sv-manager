@@ -1,0 +1,100 @@
+---
+- name: Guard mainnet
+  ansible.builtin.import_playbook: confirm.yml
+
+- name: Start the staged bundle
+  hosts: "{{ sv_hosts | default('all') }}"
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  roles:
+    - plan
+  tasks:
+    - name: Read the bundles
+      ansible.builtin.stat:
+        path: "{{ sv_root }}/{{ item }}"
+      loop: [staged, current]
+      register: sv_bundles
+
+    - name: Read the validator's state
+      ansible.builtin.command: systemctl is-active sv-validator.service  # noqa: command-instead-of-module
+      register: sv_active
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Refuse to swap the bundle under a running validator
+      ansible.builtin.assert:
+        that:
+          - sv_staged.exists
+          - sv_active.stdout in ['inactive', 'failed', 'unknown'] or sv_staged.lnk_source == sv_bundles.results[1].stat.lnk_source | default('')
+        fail_msg: >-
+          {{ 'Nothing is staged, run `make setup` first.' if not sv_staged.exists else
+             'The validator is ' ~ sv_active.stdout ~ ' with another bundle. Stop it in a leader gap, then run `make start`.' }}
+        quiet: true
+      vars:
+        sv_staged: "{{ sv_bundles.results[0].stat }}"
+
+    - name: Activate the staged bundle
+      ansible.builtin.file:
+        src: "bundles/{{ sv_bundles.results[0].stat.lnk_source | basename }}"
+        dest: "{{ sv_root }}/current"
+        state: link
+
+    - name: Install the validator unit
+      ansible.builtin.copy:
+        src: "{{ sv_root }}/current/sv-validator.service"
+        dest: /etc/systemd/system/sv-validator.service
+        remote_src: true
+        mode: "0644"
+
+    - name: Start the validator
+      ansible.builtin.systemd_service:
+        name: sv-validator.service
+        state: started
+        enabled: true
+        daemon_reload: true
+
+    - name: Wait for the validator to answer
+      ansible.builtin.command: "{{ sv_release_dir }}/bin/{{ sv_plan.binary }} --ledger {{ sv_ledger_dir }} contact-info"
+      become: true
+      become_user: "{{ sv_user }}"
+      register: sv_answer
+      until: sv_answer.rc == 0
+      retries: "{{ sv_start_retries | default(180) }}"
+      delay: 10
+      changed_when: false
+
+    - name: Look for a sidecar in the bundle
+      ansible.builtin.stat:
+        path: "{{ sv_root }}/current/sv-builder.service"
+      register: sv_sidecar_unit
+
+    - name: Run the sidecar
+      when: sv_sidecar_unit.stat.exists
+      block:
+        - name: Install the sidecar unit
+          ansible.builtin.copy:
+            src: "{{ sv_root }}/current/sv-builder.service"
+            dest: /etc/systemd/system/sv-builder.service
+            remote_src: true
+            mode: "0644"
+
+        - name: Start the sidecar
+          ansible.builtin.systemd_service:
+            name: sv-builder.service
+            state: started
+            enabled: true
+            daemon_reload: true
+
+    - name: Remove the sidecar of an earlier bundle
+      ansible.builtin.shell: |
+        test -e /etc/systemd/system/sv-builder.service || exit 0
+        systemctl disable --now sv-builder.service
+        rm /etc/systemd/system/sv-builder.service
+        systemctl daemon-reload
+        echo removed
+      register: sv_removed
+      changed_when: sv_removed.stdout is search('removed')
+      when: not sv_sidecar_unit.stat.exists

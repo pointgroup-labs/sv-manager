@@ -1,0 +1,14 @@
+---
+# Copy to inventory/mainnet.yml. Put each host's staked identity at keys/<host>/identity.json.
+all:
+  vars:
+    ansible_user: root
+    sv_cluster: mainnet
+  hosts:
+    my-validator:
+      ansible_host: 192.0.2.10
+      sv_vote_account: "<vote account address>"
+      sv_builder: jito
+      # Empty disks to format and mount:
+      # sv_disks:
+      #   - {device: /dev/disk/by-id/nvme-..., path: /mnt/solana}

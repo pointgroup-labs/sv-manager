@@ -1,0 +1,11 @@
+---
+# Imported by every playbook that changes a host.
+- name: Guard mainnet
+  hosts: "{{ sv_hosts | default('all') }}"
+  gather_facts: false
+  tasks:
+    - name: Require CONFIRM=yes to change mainnet
+      ansible.builtin.assert:
+        that: sv_cluster != 'mainnet' or ansible_check_mode or (sv_confirm | default('')) == 'yes'
+        fail_msg: "{{ inventory_hostname }} is on mainnet. Preview with DRYRUN=1, then repeat with CONFIRM=yes."
+        quiet: true

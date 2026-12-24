@@ -1,0 +1,18 @@
+---
+- name: Guard mainnet
+  ansible.builtin.import_playbook: confirm.yml
+
+- name: Stop the block builder's sidecar, keep the validator
+  hosts: "{{ sv_hosts | default('all') }}"
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Stop the sidecar until the next `make start`
+      ansible.builtin.systemd_service:
+        name: sv-builder.service
+        state: stopped
+        enabled: false
+      register: sv_stop
+      failed_when:
+        - sv_stop is failed
+        - "'Could not find the requested service' not in sv_stop.msg | default('')"

@@ -12,4 +12,4 @@ issues: https://github.com/pointgroup-labs/sv-manager/issues
 dependencies:
   ansible.posix: ">=1.6.0"
   community.general: ">=10.0.0"
-build_ignore: [.claude, .github, .venv, .collections, .idea, inventory, keys, tests, CNAME, _config.yml, "*.tar.gz"]
+build_ignore: [".*", inventory, keys, tests, CNAME, _config.yml, "*.tar.gz"]
