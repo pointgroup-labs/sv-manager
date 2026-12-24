@@ -131,6 +131,13 @@ def main():
         os.chmod(f"{UNITS}/{VALIDATOR}", 0o644)
         systemctl("daemon-reload")
 
+    def step_back():
+        if previous:
+            point_link(current, previous)
+            install_unit()
+        else:
+            os.unlink(current)  # so that the next `make deploy` tries the first start again
+
     if not os.path.islink(staged):
         module.fail_json(msg="Nothing is installed yet. Run `make deploy` first.")
     target = os.readlink(staged)
@@ -167,7 +174,12 @@ def main():
     install_unit()
 
     if running is None:
-        systemctl("restart", VALIDATOR)
+        code, output, error = module.run_command(["systemctl", "restart", VALIDATOR])
+        if code != 0:
+            step_back()
+            module.fail_json(
+                msg=f"systemd could not start the validator, settings put back: {error or output}"
+            )
     else:
         # `exit` leaves a snapshot for a fast start; systemd then starts the new process.
         with open(f"/proc/{old_pid}/cmdline") as file:
@@ -175,9 +187,7 @@ def main():
         binary = next(word for word in words if os.path.basename(word) == node["binary"])
         code, output, error = module.run_command([binary, "--ledger", node["ledger"], "exit", "--force"])
         if code != 0 and pid() == old_pid:
-            if previous:
-                point_link(current, previous)
-                install_unit()
+            step_back()
             module.fail_json(
                 msg=f"The validator refused to exit and runs as before: {error.strip() or output}"
             )

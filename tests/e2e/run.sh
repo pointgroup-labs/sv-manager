@@ -93,7 +93,12 @@ sv deploy "-e @$work/flags.json" && fail "unknown flag accepted"
 grep -q 'does not accept --no-such-flag' "$work/out" || fail "unknown flag is named"
 step "a flag this version lacks is refused"
 
+on mkdir -p /etc/systemd/system/sv-validator.service.d
+on bash -c 'printf "[Unit]\\nRequires=missing.service\\n" > /etc/systemd/system/sv-validator.service.d/broken.conf'
+sv deploy && fail "a start that systemd refused was called a success"
+on rm -r /etc/systemd/system/sv-validator.service.d
 sv deploy || fail deploy
+expect "deploy repeats a first start that failed" "$(on systemctl is-active sv-validator)" active
 expect "deploy starts a new validator unstaked" "$(identity)" UnstakedPubkey
 sv deploy || fail "second deploy"
 grep -Eq 'changed=0 ' "$work/out" || fail "second deploy changed something"
