@@ -20,6 +20,7 @@ all:
       ansible_python_interpreter: /usr/bin/python3
       sv_cluster: testnet
       sv_vote_account: Vote111111111111111111111111111111111111111
+      sv_data_dir: /srv/solana  # the runner's /mnt is an fstab entry without a disk
       sv_min_cores: 1
       sv_min_memory_gb: 1
 Y
@@ -49,7 +50,7 @@ grep -Eq 'changed=0 ' "$work/second" || { echo "FAIL $builder: second deploy cha
 [ "$(restarts)" = 0 ] || { show; echo "FAIL $builder: the validator restarted by itself"; exit 1; }
 
 # `make restart` stops a voting validator this way; ours is still downloading a snapshot.
-sudo -u solana /opt/sv-manager/releases/jito-*/bin/agave-validator --ledger /mnt/solana/ledger exit --force
+sudo -u solana /opt/sv-manager/releases/jito-*/bin/agave-validator --ledger /srv/solana/ledger exit --force
 sleep 5
 [ "$(restarts)" = 1 ] && systemctl is-active sv-validator || { show; echo "FAIL $builder: exit"; exit 1; }
 echo "ok   $builder: the real client exits on request and systemd starts it again"
