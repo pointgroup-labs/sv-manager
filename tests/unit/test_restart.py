@@ -1,7 +1,6 @@
 import pytest
-from restart import moment, next_gap
 
-from solana import RpcError
+from solana import RpcError, moment, next_gap
 
 NODE = {"local_rpc": "local", "staked_pubkey": "Me", "idle_slots": 100, "max_delinquent": 5}
 

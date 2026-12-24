@@ -6,6 +6,7 @@ module: probe
 short_description: Read whether a validator runs and has caught up
 options:
   local_rpc: {description: RPC of this validator., type: str, required: true}
+  unit: {description: Its systemd unit., type: str, default: sv-validator.service}
 author: Point Group Labs (@pointgroup-labs)
 """
 
@@ -18,11 +19,15 @@ except ImportError:  # unit tests import the file directly
 
 def main():
     module = AnsibleModule(
-        argument_spec={"local_rpc": {"type": "str", "required": True}}, supports_check_mode=True
+        argument_spec={
+            "local_rpc": {"type": "str", "required": True},
+            "unit": {"type": "str", "default": "sv-validator.service"},
+        },
+        supports_check_mode=True,
     )
 
     def show(name):
-        command = ["systemctl", "show", "--property", name, "--value", "sv-validator.service"]
+        command = ["systemctl", "show", "--property", name, "--value", module.params["unit"]]
         return module.run_command(command, check_rc=True)[1].strip()
 
     try:

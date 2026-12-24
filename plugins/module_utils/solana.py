@@ -6,6 +6,7 @@ import time
 import urllib.request
 
 MIN_SLOTS_SEEN = 10
+IDENTITY_NOT_IN_SCHEDULE = -32022
 
 
 class RpcError(Exception):
@@ -83,3 +84,55 @@ def point_link(link, target):
     os.symlink(target, temporary)
     os.replace(temporary, link)
     return True
+
+
+def next_gap(slot, last, leader_slots, need):
+    """Return `(slots until a gap of `need` slots starts, largest gap)`; the first is None without one."""
+    start, largest = slot, 0
+    for leader in [*sorted(s for s in leader_slots if s >= slot), last + 1]:
+        largest = max(largest, leader - start)
+        if leader - start >= need:
+            return start - slot, largest
+        start = leader + 1
+    return None, largest
+
+
+def moment(node, call=rpc):
+    """Say whether a voting validator can stop now: `(ready, reason, seconds until it may)`."""
+    local = node["local_rpc"]
+    epoch = call(local, "getEpochInfo")
+    first = epoch["absoluteSlot"] - epoch["slotIndex"]
+    try:
+        schedule = call(local, "getLeaderSchedule", [first, {"identity": node["staked_pubkey"]}])
+    except RpcError as error:
+        if error.code != IDENTITY_NOT_IN_SCHEDULE:
+            raise
+        schedule = {}
+    if schedule is None:
+        raise RpcError("getLeaderSchedule: no schedule for this epoch")
+    mine = schedule.get(node["staked_pubkey"], [])
+    last = epoch["slotsInEpoch"] - 1
+    wait, largest = next_gap(epoch["slotIndex"], last, mine, node["idle_slots"])
+    if wait != 0:
+        sample = call(local, "getRecentPerformanceSamples", [1])[0]
+        slot_seconds = sample["samplePeriodSecs"] / max(1, sample["numSlots"])
+        slots = wait if wait is not None else last + 1 - epoch["slotIndex"]
+        seconds = int(slots * slot_seconds)
+        reason = (
+            f"the next gap of {node['idle_slots']} slots without a leader slot starts in {seconds // 60} min"
+            if wait is not None
+            else f"no gap of {node['idle_slots']} slots is left in this epoch, the largest is {largest}; "
+            f"the next epoch starts in {seconds // 60} min"
+        )
+        return False, reason, seconds
+
+    try:
+        call(local, "getHealth")
+    except RpcError as error:
+        return False, f"the validator is not healthy: {error}", 0
+    accounts = call(local, "getVoteAccounts")
+    current, delinquent = (sum(a["activatedStake"] for a in accounts[k]) for k in ("current", "delinquent"))
+    percent = 100 * delinquent / max(1, current + delinquent)
+    if percent > node["max_delinquent"]:
+        return False, f"{percent:.1f} % of the cluster's stake is delinquent", 0
+    return True, "no leader slot is near", 0

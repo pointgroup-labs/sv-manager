@@ -1,0 +1,150 @@
+#!/usr/bin/python
+"""Stop the validator of one systemd unit and start the one of another, never both."""
+
+import os
+import pathlib
+import time
+
+DOCUMENTATION = r"""
+module: handover
+short_description: Replace the validator of one unit by the validator of another
+description:
+  - Returns C(done=false) and the reason when the moment is bad. Repeat the call to wait.
+  - The unit that gives up is blocked first, so neither a crash nor a reboot starts it again.
+options:
+  source: {description: Unit that runs now., type: str, required: true}
+  target: {description: Unit to start., type: str, required: true}
+  target_boots_as: {description: Public key the target starts with., type: str, required: true}
+  sidecar: {description: Unit that belongs to the source and stops first., type: str, default: ""}
+  allow_down: {description: Go on when the source does not answer., type: bool, default: false}
+  ledger: {description: Ledger directory., type: path, required: true}
+  staked_pubkey: {description: Public key of the staked identity., type: str, required: true}
+  vote_account: {description: Vote account address., type: str, required: true}
+  local_rpc: {description: RPC of this validator., type: str, required: true}
+  cluster_rpc: {description: Independent RPC of the cluster., type: str, required: true}
+  idle_slots: {description: Slots without a leader slot that the change needs., type: int, default: 4000}
+  max_delinquent: {description: Highest delinquent stake in percent., type: float, default: 5}
+  watch_seconds: {description: How long to watch the vote account., type: int, default: 20}
+author: Point Group Labs (@pointgroup-labs)
+"""
+
+try:
+    from ansible.module_utils.basic import AnsibleModule
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.foreign import processes
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.solana import (
+        Refused,
+        RpcError,
+        check_vote_is_idle,
+        moment,
+        rpc,
+    )
+except ImportError:  # unit tests import the file directly
+    from foreign import processes
+
+    from solana import Refused, RpcError, check_vote_is_idle, moment, rpc
+
+
+def block_file(unit):
+    return pathlib.Path(f"/etc/systemd/system/{unit}.d/sv-manager-blocked.conf")
+
+
+def judge(node, running, call=rpc, idle=check_vote_is_idle):
+    """Return `(ready, reason, seconds)`, or raise Refused if the change could alter who votes."""
+    staked, target = node["staked_pubkey"], node["target_boots_as"]
+    if running is None:
+        if target == staked:
+            idle(node, staked)
+        return True, f"{node['source']} does not answer", 0
+    if target == staked and running != staked:
+        raise Refused(f"{node['source']} runs {running}, but {node['target']} would start as {target}")
+    if running == staked:
+        return moment(node, call)
+    return True, "the validator does not vote", 0
+
+
+def main():
+    module = AnsibleModule(
+        argument_spec={
+            "source": {"type": "str", "required": True},
+            "target": {"type": "str", "required": True},
+            "target_boots_as": {"type": "str", "required": True},
+            "sidecar": {"type": "str", "default": ""},
+            "allow_down": {"type": "bool", "default": False},
+            "ledger": {"type": "path", "required": True},
+            "staked_pubkey": {"type": "str", "required": True},
+            "vote_account": {"type": "str", "required": True},
+            "local_rpc": {"type": "str", "required": True},
+            "cluster_rpc": {"type": "str", "required": True},
+            "idle_slots": {"type": "int", "default": 4000},
+            "max_delinquent": {"type": "float", "default": 5},
+            "watch_seconds": {"type": "int", "default": 20},
+        },
+        supports_check_mode=True,
+    )
+    node = module.params
+    source, target = node["source"], node["target"]
+
+    def systemctl(*arguments, check=True):
+        return module.run_command(["systemctl", *arguments], check_rc=check)
+
+    def allow(unit):
+        block_file(unit).unlink(missing_ok=True)
+        systemctl("daemon-reload")
+
+    def block(unit):
+        path = block_file(unit)
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(
+            f"# Another unit runs this validator\n[Unit]\nAssertPathExists=!{path}\n[Service]\nRestart=no\n"
+        )
+        systemctl("daemon-reload")
+
+    old = next((p for p in processes() if p["unit"] == source), None)
+    if any(p["unit"] != source for p in processes()):
+        module.fail_json(msg="Nothing changed: another validator runs on this host.")
+    try:
+        running = rpc(node["local_rpc"], "getIdentity")["identity"] if old else None
+    except RpcError as error:
+        if not (error.refused and node["allow_down"]):
+            module.fail_json(msg=f"Nothing changed: {source} does not answer: {error}")
+        running = None
+    if running is None and not node["allow_down"]:
+        module.fail_json(msg=f"Nothing changed: {source} does not run.")
+    try:
+        ready, reason, seconds = judge(node, running)
+    except (Refused, RpcError) as problem:
+        module.fail_json(msg=f"Refused, nothing changed: {problem}")
+    if not ready or module.check_mode:
+        module.exit_json(changed=ready, done=False, ready=ready, reason=reason, wait_seconds=seconds)
+
+    if node["sidecar"]:
+        systemctl("disable", "--now", node["sidecar"], check=False)
+    block(source)
+    if running is not None:
+        command = [old["program"], "--ledger", node["ledger"], "exit", "--force"]
+        code, output, error = module.run_command(command)
+        if code != 0 and os.path.exists(f"/proc/{old['pid']}"):
+            allow(source)
+            module.fail_json(msg=f"{source} refused to exit and runs as before: {error or output}")
+        for _ in range(30):
+            if not os.path.exists(f"/proc/{old['pid']}"):
+                break
+            time.sleep(1)
+    systemctl("stop", source, check=False)
+    if any(p["unit"] == source for p in processes()):
+        module.fail_json(msg=f"{source} still runs after `systemctl stop`; {target} was not started.")
+
+    allow(target)
+    code, output, error = systemctl("start", target, check=False)
+    if code != 0:
+        block(target)
+        allow(source)
+        systemctl("start", source)
+        module.fail_json(msg=f"systemd could not start {target}; {source} runs again: {error or output}")
+    systemctl("disable", source, check=False)
+    systemctl("enable", target)
+    module.exit_json(changed=True, done=True, ready=True, reason=reason, wait_seconds=0, restarts=0)
+
+
+if __name__ == "__main__":
+    main()
