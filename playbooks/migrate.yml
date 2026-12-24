@@ -1,0 +1,143 @@
+---
+- name: Guard mainnet
+  ansible.builtin.import_playbook: confirm.yml
+
+- name: Take over a validator that another tool installed
+  hosts: "{{ sv_hosts | default('all') }}"
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  vars:
+    sv_migrating: true
+  roles:
+    - plan
+  tasks:
+    - name: Compare the running validator with the inventory
+      pointgroup.sv_manager.legacy:
+        argv: "{{ sv_plan.argv }}"
+        user: "{{ sv_user }}"
+        accepted: "{{ sv_migrate_accept | default([]) }}"
+      register: sv_legacy
+
+    - name: Differences that need no decision
+      ansible.builtin.debug:
+        msg: "{{ sv_legacy.notes }}"
+
+    - name: Require a decision on every other difference
+      ansible.builtin.assert:
+        that: sv_legacy.problems | length == 0
+        fail_msg: |
+          Nothing changed. These settings of {{ sv_legacy.unit }} would change or disappear:
+          {% for problem in sv_legacy.problems %}
+            {{ problem }}
+          {% endfor %}
+          To keep them, merge this into the host's inventory:
+          {{ sv_legacy.inventory | from_json | to_nice_yaml(indent=2) | indent(2, first=true) }}
+          To change or drop a flag on purpose, list it: sv_migrate_accept: ["--flag"]
+        quiet: true
+
+    - name: Refuse a host with more validators
+      ansible.builtin.assert:
+        that: sv_legacy.enabled | difference([sv_legacy.unit]) | length == 0
+        fail_msg: "Other validators start at boot too: {{ sv_legacy.enabled | difference([sv_legacy.unit]) | join(', ') }}. Disable them first."
+        quiet: true
+
+    - name: Read the firewall
+      ansible.builtin.command: ufw status
+      register: sv_ufw
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Require a decision on the firewall
+      ansible.builtin.assert:
+        that: sv_firewall is defined or sv_ufw.stdout | default('') is search('Status. active')
+        fail_msg: >-
+          No firewall runs here. sv-manager would open only SSH and the ports {{ sv_port_range }}, which can cut off other
+          services on this host. Set `sv_firewall: true` or `sv_firewall: false` in the inventory.
+        quiet: true
+
+    - name: Check the host
+      ansible.builtin.include_role:
+        name: preflight
+
+    - name: Stop the preview here
+      ansible.builtin.meta: end_host
+      when: ansible_check_mode
+
+    - name: Install next to the running validator
+      ansible.builtin.include_role:
+        name: "{{ item }}"
+        public: true
+      loop: [host, release, keys, bundle]
+
+    - name: Require the same key to vote
+      ansible.builtin.assert:
+        that: sv_legacy.authorized_voters | difference([sv_staked_pubkey]) | length == 0 or '--authorized-voter' in sv_flags
+        fail_msg: >-
+          {{ sv_legacy.unit }} votes with the key {{ sv_legacy.authorized_voters | join(', ') }}, but keys/{{ inventory_hostname }}/identity.json
+          is {{ sv_staked_pubkey }}. Use the right file, or put the voter's keypair on the host and set --authorized-voter in sv_flags.
+        quiet: true
+
+    - name: Keep what the validator runs as
+      ansible.builtin.file:
+        src: "{{ sv_staked_identity if sv_legacy.identity == sv_staked_pubkey else sv_unstaked_identity }}"
+        dest: "{{ sv_identity_link }}"
+        state: link
+        owner: "{{ sv_user }}"
+        group: "{{ sv_user }}"
+
+    - name: Prepare the new service
+      ansible.builtin.file:
+        src: "bundles/{{ sv_bundle_id }}"
+        dest: "{{ sv_root }}/current"
+        state: link
+
+    - name: Install the validator unit
+      ansible.builtin.copy:
+        src: "{{ sv_root }}/current/sv-validator.service"
+        dest: /etc/systemd/system/sv-validator.service
+        remote_src: true
+        mode: "0644"
+
+    - name: Remember the way back
+      ansible.builtin.copy:
+        content: "{{ {'unit': sv_legacy.unit, 'boots_as': sv_legacy.boots_as} | to_nice_json }}\n"
+        dest: "{{ sv_root }}/migrated-from.json"
+        mode: "0644"
+
+    - name: Switch
+      ansible.builtin.include_role:
+        name: handover
+      vars:
+        sv_source: "{{ sv_legacy.unit }}"
+        sv_target: sv-validator.service
+        sv_target_boots_as: "{{ sv_staked_pubkey if sv_legacy.identity == sv_staked_pubkey else sv_unstaked_pubkey }}"
+
+    - name: Run the sidecar of the bundle
+      ansible.builtin.include_role:
+        name: run
+        tasks_from: sidecar
+
+    - name: See the validator come back
+      ansible.builtin.include_role:
+        name: run
+        tasks_from: watch
+      vars:
+        sv_unit: sv-validator.service
+        sv_restarts: 0
+        sv_way_back: "To return to {{ sv_legacy.unit }}: `make migrate-back NODE={{ inventory_hostname }}`."
+
+    - name: Boot unstaked from now on, as this host belongs to a failover pair
+      ansible.builtin.file:
+        src: "{{ sv_unstaked_identity }}"
+        dest: "{{ sv_identity_link }}"
+        state: link
+        owner: "{{ sv_user }}"
+        group: "{{ sv_user }}"
+      when: not sv_resume_staked
+
+    - name: Next step
+      ansible.builtin.debug:
+        msg: >-
+          sv-manager runs the validator now. {{ sv_legacy.unit }} is blocked but kept, `make migrate-back` returns to it.

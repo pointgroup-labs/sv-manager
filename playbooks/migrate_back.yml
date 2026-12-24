@@ -1,0 +1,55 @@
+---
+- name: Guard mainnet
+  ansible.builtin.import_playbook: confirm.yml
+
+- name: Return to the service that ran before the migration
+  hosts: "{{ sv_hosts | default('all') }}"
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  roles:
+    - plan
+  tasks:
+    - name: Look for a migration
+      ansible.builtin.stat:
+        path: "{{ sv_root }}/migrated-from.json"
+      register: sv_migrated
+
+    - name: Require a migration
+      ansible.builtin.assert:
+        that: sv_migrated.stat.exists
+        fail_msg: This host was not migrated.
+        quiet: true
+
+    - name: Read where it came from
+      ansible.builtin.slurp:
+        src: "{{ sv_root }}/migrated-from.json"
+      register: sv_origin_file
+
+    - name: Read the public keys
+      ansible.builtin.include_role:
+        name: keys
+        tasks_from: read
+        public: true
+
+    - name: Switch
+      ansible.builtin.include_role:
+        name: handover
+      vars:
+        sv_origin: "{{ sv_origin_file.content | b64decode | from_json }}"
+        sv_source: sv-validator.service
+        sv_source_sidecar: sv-builder.service
+        sv_target: "{{ sv_origin.unit }}"
+        sv_target_boots_as: "{{ sv_origin.boots_as }}"
+        sv_allow_down: true
+
+    - name: See the validator come back
+      ansible.builtin.include_role:
+        name: run
+        tasks_from: watch
+      vars:
+        sv_unit: "{{ (sv_origin_file.content | b64decode | from_json).unit }}"
+        sv_restarts: 0
+        sv_way_back: ""
+      when: not ansible_check_mode

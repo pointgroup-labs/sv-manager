@@ -13,6 +13,9 @@ sv_flags: {}
 sv_poh_core:
 sv_resume_staked: true
 sv_catch_up_minutes: 360
+sv_restart_idle_slots: 4000
+sv_restart_max_delinquent: 5
+sv_restart_wait_minutes: 360
 
 # Where definitions come from; a private repository appends its own directories
 sv_client_paths: ["{{ role_path }}/../../clients"]

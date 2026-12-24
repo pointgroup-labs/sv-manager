@@ -3,7 +3,4 @@ argument_specs:
   main:
     short_description: Restart the validator into its staged bundle and see it come back
     options:
-      sv_restart_idle_slots: {type: int, default: 4000, description: "Slots without a leader slot that a restart of a voting validator needs, 4000 is ~15 min."}
-      sv_restart_max_delinquent: {type: float, default: 5, description: "Do not restart while more stake than this is delinquent, in percent."}
-      sv_restart_wait_minutes: {type: int, default: 360, description: "Longest wait for a good moment."}
       sv_wait_healthy: {type: bool, default: true, description: "Wait until the validator has caught up, not only until it runs."}

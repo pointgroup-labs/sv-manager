@@ -1,0 +1,38 @@
+---
+- name: Look for a good moment
+  pointgroup.sv_manager.handover: &handover
+    source: "{{ sv_source }}"
+    target: "{{ sv_target }}"
+    target_boots_as: "{{ sv_target_boots_as }}"
+    sidecar: "{{ sv_source_sidecar }}"
+    allow_down: "{{ sv_allow_down }}"
+    ledger: "{{ sv_ledger_dir }}"
+    staked_pubkey: "{{ sv_staked_pubkey }}"
+    vote_account: "{{ sv_vote_account }}"
+    local_rpc: "http://127.0.0.1:{{ sv_rpc_port }}"
+    cluster_rpc: "{{ sv_cluster_rpc }}"
+    idle_slots: "{{ sv_restart_idle_slots }}"
+    max_delinquent: "{{ sv_restart_max_delinquent }}"
+  check_mode: true
+  changed_when: false
+  register: sv_moment
+
+- name: Say when
+  ansible.builtin.debug:
+    msg: "{{ 'Can switch now' if sv_moment.ready else 'Has to wait' }}: {{ sv_moment.reason }}."
+
+- name: Refuse a wait that is too long
+  ansible.builtin.assert:
+    that: sv_moment.wait_seconds <= sv_restart_wait_minutes * 60
+    fail_msg: >-
+      {{ sv_source }} runs as before: {{ sv_moment.reason }}. Try later, or lower sv_restart_idle_slots
+      (now {{ sv_restart_idle_slots }}) or raise sv_restart_wait_minutes (now {{ sv_restart_wait_minutes }}).
+    quiet: true
+
+- name: Switch at the first good moment (Ctrl-C cancels)
+  pointgroup.sv_manager.handover: *handover
+  register: sv_handover
+  until: sv_handover is failed or sv_handover.done
+  retries: "{{ (sv_restart_wait_minutes * 4) | int }}"
+  delay: 15
+  when: not ansible_check_mode

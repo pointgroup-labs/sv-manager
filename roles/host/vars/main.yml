@@ -3,3 +3,9 @@
 sv_ssh_ports: >-
   {{ sv_listeners.stdout
      | regex_findall('(?m)^LISTEN\s+\d+\s+\d+\s+(?!127\.|\[::1\])\S+:(\d+)\s.*"sshd"') | unique }}
+
+sv_kernel_settings:
+  net.core.rmem_max: "134217728"
+  net.core.wmem_max: "134217728"
+  vm.max_map_count: "1000000"
+  fs.nr_open: "1000000"

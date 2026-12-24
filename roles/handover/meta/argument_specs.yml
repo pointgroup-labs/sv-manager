@@ -1,0 +1,10 @@
+---
+argument_specs:
+  main:
+    short_description: Replace the validator of one systemd unit by the validator of another
+    options:
+      sv_source: {type: str, required: true, description: "Unit that runs now."}
+      sv_target: {type: str, required: true, description: "Unit to start."}
+      sv_target_boots_as: {type: str, required: true, description: "Public key the target starts with."}
+      sv_source_sidecar: {type: str, default: "", description: "Unit that stops before the source."}
+      sv_allow_down: {type: bool, default: false, description: "Go on when the source does not answer."}

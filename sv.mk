@@ -8,7 +8,7 @@ sv_play = $(if $(wildcard $(INVENTORY)),,$(error $(INVENTORY) not found, copy in
 	$(if $(NODE),--limit $(NODE)) $(if $(DRYRUN),--check --diff) \
 	$(if $(CONFIRM),-e sv_confirm=$(CONFIRM)) $(ARGS) pointgroup.sv_manager.$(1)
 
-.PHONY: deploy activate restart status builder-stop help
+.PHONY: deploy activate restart status migrate migrate-back builder-stop help
 
 deploy: ## Install or stage a change; starts only a new validator, unstaked
 	$(call sv_play,deploy)
@@ -21,6 +21,12 @@ restart: ## Apply what is staged, in a gap between leader slots
 
 status: ## Show service, identity, sync, votes and TPU
 	$(call sv_play,status)
+
+migrate: ## Take over a validator that another tool installed; first with DRYRUN=1
+	$(call sv_play,migrate)
+
+migrate-back: ## Return to the service that ran before `make migrate`
+	$(call sv_play,migrate_back)
 
 builder-stop: ## Stop the block builder's sidecar, keep the validator
 	$(call sv_play,builder_stop)

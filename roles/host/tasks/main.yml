@@ -27,19 +27,24 @@
     mode: "0750"
   loop: "{{ [sv_data_dir, sv_ledger_dir, sv_accounts_dir, sv_snapshots_dir, sv_log_dir] | unique }}"
 
-- name: Apply kernel settings
+- name: Read the kernel settings
+  ansible.builtin.command: "sysctl --values {{ sv_kernel_settings.keys() | join(' ') }}"
+  register: sv_kernel
+  changed_when: false
+  check_mode: false
+  when: sv_sysctl
+
+# Another validator or a tuned host may need more, so nothing is lowered.
+- name: Raise the kernel settings
   ansible.posix.sysctl:
     name: "{{ item.key }}"
     value: "{{ item.value }}"
     sysctl_file: /etc/sysctl.d/60-sv-manager.conf
   loop: "{{ sv_kernel_settings | dict2items }}"
-  when: sv_sysctl
-  vars:
-    sv_kernel_settings:
-      net.core.rmem_max: "134217728"
-      net.core.wmem_max: "134217728"
-      vm.max_map_count: "1000000"
-      fs.nr_open: "1000000"
+  loop_control:
+    index_var: sv_index
+    label: "{{ item.key }}"
+  when: sv_sysctl and sv_kernel.stdout_lines[sv_index] | int <= item.value | int
 
 - name: Rotate the validator log
   ansible.builtin.copy:

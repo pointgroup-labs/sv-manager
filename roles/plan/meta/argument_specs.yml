@@ -18,6 +18,9 @@ argument_specs:
       sv_poh_core: {type: int, description: "CPU core of the PoH thread. The client uses core 0 when unset."}
       sv_resume_staked: {type: bool, default: true, description: "Keep the staked identity after a restart. Set false on hosts of a failover pair."}
       sv_catch_up_minutes: {type: int, default: 360, description: "How long `make activate` waits for the validator to catch up."}
+      sv_restart_idle_slots: {type: int, default: 4000, description: "Slots without a leader slot that a restart of a voting validator needs, 4000 is ~15 min."}
+      sv_restart_max_delinquent: {type: float, default: 5, description: "Do not restart while more stake than this is delinquent, in percent."}
+      sv_restart_wait_minutes: {type: int, default: 360, description: "Longest wait for a good moment."}
       sv_client_paths: {type: list, elements: path, description: "Directories with client files."}
       sv_builder_paths: {type: list, elements: path, description: "Directories with builder folders."}
       sv_user: {type: str, default: solana, description: "User that runs the validator."}

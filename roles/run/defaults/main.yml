@@ -1,5 +1,2 @@
 ---
-sv_restart_idle_slots: 4000
-sv_restart_max_delinquent: 5
-sv_restart_wait_minutes: 360
 sv_wait_healthy: true
