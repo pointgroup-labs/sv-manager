@@ -1,7 +1,0 @@
----
-- name: Check the configuration and the host, change nothing
-  hosts: "{{ sv_hosts | default('all') }}"
-  become: true
-  roles:
-    - plan
-    - preflight

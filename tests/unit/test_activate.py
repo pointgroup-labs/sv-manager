@@ -2,8 +2,8 @@ import os
 
 import pytest
 
-from activate import Refused, check_nobody_votes, point_link
-from solana import RpcError
+from activate import check_nobody_votes
+from solana import Refused, RpcError, point_link
 
 NODE = {
     "cluster_rpc": "cluster",

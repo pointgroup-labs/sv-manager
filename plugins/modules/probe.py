@@ -1,0 +1,42 @@
+#!/usr/bin/python
+"""Read whether the validator service runs and whether it has caught up."""
+
+DOCUMENTATION = r"""
+module: probe
+short_description: Read whether a validator runs and has caught up
+options:
+  local_rpc: {description: RPC of this validator., type: str, required: true}
+author: Point Group Labs (@pointgroup-labs)
+"""
+
+try:
+    from ansible.module_utils.basic import AnsibleModule
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.solana import RpcError, rpc
+except ImportError:  # unit tests import the file directly
+    from solana import RpcError, rpc
+
+
+def main():
+    module = AnsibleModule(
+        argument_spec={"local_rpc": {"type": "str", "required": True}}, supports_check_mode=True
+    )
+
+    def show(name):
+        command = ["systemctl", "show", "--property", name, "--value", "sv-validator.service"]
+        return module.run_command(command, check_rc=True)[1].strip()
+
+    try:
+        health = rpc(module.params["local_rpc"], "getHealth")
+    except RpcError as error:
+        health = str(error)
+    module.exit_json(
+        changed=False,
+        active=show("ActiveState") in ("active", "activating"),
+        restarts=int(show("NRestarts") or 0),
+        healthy=health == "ok",
+        health=health,
+    )
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,111 @@
+---
+- name: Read the public keys
+  ansible.builtin.include_role:
+    name: keys
+    tasks_from: read
+    public: true
+
+- name: Look for a good moment
+  pointgroup.sv_manager.restart: &restart
+    root: "{{ sv_root }}"
+    binary: "{{ sv_plan.binary }}"
+    ledger: "{{ sv_ledger_dir }}"
+    identity_link: "{{ sv_identity_link }}"
+    staked_keypair: "{{ sv_staked_identity }}"
+    staked_pubkey: "{{ sv_staked_pubkey }}"
+    vote_account: "{{ sv_vote_account }}"
+    local_rpc: "http://127.0.0.1:{{ sv_rpc_port }}"
+    cluster_rpc: "{{ sv_cluster_rpc }}"
+    idle_slots: "{{ sv_restart_idle_slots }}"
+    max_delinquent: "{{ sv_restart_max_delinquent }}"
+  check_mode: true
+  changed_when: false
+  register: sv_moment
+
+- name: Say when
+  ansible.builtin.debug:
+    msg: "{{ 'Can restart now' if sv_moment.ready else 'Has to wait' }}: {{ sv_moment.reason }}."
+
+- name: Refuse a wait that is too long
+  ansible.builtin.assert:
+    that: sv_moment.wait_seconds <= sv_restart_wait_minutes * 60
+    fail_msg: >-
+      Nothing changed: {{ sv_moment.reason }}. Try later, or lower sv_restart_idle_slots
+      (now {{ sv_restart_idle_slots }}) or raise sv_restart_wait_minutes (now {{ sv_restart_wait_minutes }}).
+    quiet: true
+
+# The host never waits by itself, so stopping `make` cancels the restart.
+- name: Restart at the first good moment (Ctrl-C cancels)
+  pointgroup.sv_manager.restart: *restart
+  register: sv_restarted
+  until: sv_restarted is failed or sv_restarted.restarted
+  retries: "{{ (sv_restart_wait_minutes * 4) | int }}"
+  delay: 15
+  when: not ansible_check_mode
+
+- name: See the validator come back
+  when: not ansible_check_mode
+  block:
+    - name: Look for a sidecar in the bundle
+      ansible.builtin.stat:
+        path: "{{ sv_root }}/current/sv-builder.service"
+      register: sv_sidecar_unit
+
+    - name: Run the sidecar
+      when: sv_sidecar_unit.stat.exists
+      block:
+        - name: Install the sidecar unit
+          ansible.builtin.copy:
+            src: "{{ sv_root }}/current/sv-builder.service"
+            dest: /etc/systemd/system/sv-builder.service
+            remote_src: true
+            mode: "0644"
+
+        # It waits for the validator's RPC on its own. No start timeout may fail this task.
+        - name: Start the sidecar
+          ansible.builtin.systemd_service:
+            name: sv-builder.service
+            state: started
+            enabled: true
+            daemon_reload: true
+            no_block: true
+
+    - name: Remove the sidecar of an earlier bundle
+      ansible.builtin.shell: |
+        test -e /etc/systemd/system/sv-builder.service || exit 0
+        systemctl disable --now sv-builder.service
+        rm /etc/systemd/system/sv-builder.service
+        systemctl daemon-reload
+        echo removed
+      register: sv_removed
+      changed_when: sv_removed.stdout is search('removed')
+      when: not sv_sidecar_unit.stat.exists
+
+    - name: Give a new validator time to fail
+      ansible.builtin.pause:
+        seconds: 20
+      when: not sv_wait_healthy
+
+    # It ends early when the process dies. The next task explains every outcome.
+    - name: Wait until the validator is back (Ctrl-C is safe)
+      pointgroup.sv_manager.probe:
+        local_rpc: "http://127.0.0.1:{{ sv_rpc_port }}"
+      register: sv_probe
+      until: sv_probe.healthy or not sv_wait_healthy or sv_probe.restarts > sv_restarted.restarts
+      retries: 360
+      delay: 10
+      failed_when: false
+
+    - name: Check that it runs
+      ansible.builtin.assert:
+        that: sv_probe.active and sv_probe.restarts <= sv_restarted.restarts
+        fail_msg: >-
+          The validator keeps crashing, read {{ sv_log_dir }}/validator.log on the host. Correct the settings
+          or restore the old ones, then run `make deploy` and `make restart`.
+        quiet: true
+
+    - name: Check that it caught up
+      ansible.builtin.assert:
+        that: sv_probe.healthy or not sv_wait_healthy
+        fail_msg: "The validator runs but is not healthy after an hour: {{ sv_probe.health }}. It keeps trying, watch `make status`."
+        quiet: true
