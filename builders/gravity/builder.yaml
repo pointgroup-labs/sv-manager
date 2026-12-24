@@ -1,0 +1,26 @@
+# https://github.com/gravityblocks/gravity-connector
+default_client: jito
+clients: {jito: ">=4.5.0,<4.6.0"}
+tpu_modes: [own, custom]
+options:
+  relay_addrs: {type: list, required: true}
+  connector_core: {type: core, required: true}
+  num_workers: {type: int, min: 1, max: 64, default: 8}
+  tip_weight_bps: {type: int, min: 0, max: 10000, default: 10000}
+flags:
+  --enable-scheduler-bindings: true
+  --block-engine-url: http://127.0.0.1:11226
+  --disable-block-engine-autoconfig: true
+forbidden_flags: [--bam-url]
+sidecar:
+  source:
+    git: https://github.com/gravityblocks/gravity-connector.git
+    commit: 77db8831c497a53aeedba54c3a028e025a0416c8  # v0.5.1+agave.4.5
+    build: cargo build --locked --profile release-prod
+    artifact: target/release-prod/connector
+  config: config.toml.j2
+  start: "{binary} {config}"
+  stop_post: "{binary} restore-tpu {config}"
+  capabilities: [CAP_SYS_NICE]
+  needs_own_tpu: true
+  health_url: http://127.0.0.1:9093/health

@@ -1,0 +1,16 @@
+instance_id = "{{ inventory_hostname }}"
+identity_path = "{{ sv_identity_link }}"
+expected_identity = "{{ sv_staked_pubkey }}"
+relay_addrs = {{ sv_plan.params.relay_addrs | to_json }}
+connector_core = {{ sv_plan.params.connector_core }}
+num_workers = {{ sv_plan.params.num_workers }}
+ledger_path = "{{ sv_plan.params.ledger_dir }}"
+public_tpu_addr = "{{ sv_own_tpu.tpu }}"
+public_tpu_forwards_addr = "{{ sv_own_tpu.forwards }}"
+jito_tip_weight_bps = {{ sv_plan.params.tip_weight_bps }}
+metrics_addr = "127.0.0.1:9093"
+
+[client.jito]
+block_engine_proxy_addr = "127.0.0.1:11226"
+shred_receivers = []
+shred_retransmit_receivers = []

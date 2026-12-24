@@ -1,0 +1,3 @@
+# The client's own scheduler, no outside block builder.
+default_client: jito
+clients: {jito: ">=4.4.0"}

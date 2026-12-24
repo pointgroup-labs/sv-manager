@@ -1,0 +1,9 @@
+default_client: jito
+clients: {jito: ">=4.4.0"}
+options:
+  block_engine_url: {type: str, required: false}
+clusters:
+  testnet: {default_block_engine: https://testnet.block-engine.jito.wtf}
+  mainnet: {default_block_engine: https://mainnet.block-engine.jito.wtf}
+flags:
+  --block-engine-url: "{block_engine_url|default_block_engine}"

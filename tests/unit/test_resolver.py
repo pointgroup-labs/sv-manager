@@ -1,0 +1,142 @@
+import copy
+import pathlib
+
+import pytest
+from resolver import PlanError, load_definitions, resolve, version_matches
+
+ROOT = pathlib.Path(__file__).parents[2]
+NODE = {
+    "cluster": "testnet",
+    "builder": "jito",
+    "params": {
+        "identity_link": "/k/identity.json", "staked_identity": "/k/staked.json",
+        "vote_account": "Vote111", "ledger_dir": "/l", "accounts_dir": "/a",
+        "snapshots_dir": "/s", "log_file": "/log", "blockstore_shreds": True,
+        "gossip_port": 8001, "port_range": "8000-8030", "rpc_port": 8899, "poh_core": None,
+    },
+}
+
+
+def plan(paths=(), **changes):
+    clients = load_definitions([ROOT / "clients"], None)
+    builders = load_definitions([ROOT / "builders", *paths], "builder.yaml")
+    return resolve({**copy.deepcopy(NODE), **changes}, clients, builders)
+
+
+def value(argv, flag):
+    return argv[argv.index(flag) + 1]
+
+
+def problems(**changes):
+    with pytest.raises(PlanError) as error:
+        plan(**changes)
+    return str(error.value)
+
+
+def test_builder_picks_client_version_and_flags():
+    result = plan()
+    assert (result["client"], result["version"]) == ("jito", "4.5.2")
+    assert result["release"]["url"].endswith("v4.5.2-jito_x86_64-unknown-linux-gnu.tar.bz2")
+    assert len(result["release"]["sha256"]) == 64
+    assert value(result["argv"], "--block-engine-url") == "https://testnet.block-engine.jito.wtf"
+    assert result["argv"].count("--entrypoint") == 3
+    assert result["sidecar"] is None
+
+
+def test_unset_value_drops_its_flag():
+    assert "--poh-pinned-cpu-core" not in plan()["argv"]
+
+
+def test_native_has_tip_flags_but_no_block_engine():
+    argv = plan(builder="native")["argv"]
+    assert "--tip-payment-program-pubkey" in argv
+    assert "--block-engine-url" not in argv
+
+
+def test_cluster_changes_program_ids():
+    assert value(plan(cluster="mainnet")["argv"], "--tip-payment-program-pubkey").startswith("T1pyy")
+
+
+def test_gravity_brings_a_sidecar_and_scheduler_bindings():
+    result = plan(builder="gravity", builder_options={"relay_addrs": ["tcp://r:1"], "connector_core": 3})
+    assert "--enable-scheduler-bindings" in result["argv"]
+    assert value(result["argv"], "--block-engine-url") == "http://127.0.0.1:11226"
+    assert result["sidecar"]["stop_post"].count("restore-tpu") == 1
+    assert result["params"]["num_workers"] == 8
+
+
+def test_all_problems_are_reported_together():
+    text = problems(builder="gravity", builder_options={"num_workers": 0, "typo": 1})
+    for part in ("relay_addrs", "connector_core", "num_workers", "typo"):
+        assert part in text
+
+
+def test_shared_cpu_core_is_rejected():
+    params = {**NODE["params"], "poh_core": 3}
+    text = problems(builder="gravity", params=params,
+                    builder_options={"relay_addrs": ["tcp://r:1"], "connector_core": 3})
+    assert "core 3" in text
+
+
+def test_unpinned_poh_still_owns_core_zero():
+    text = problems(builder="gravity", builder_options={"relay_addrs": ["tcp://r:1"], "connector_core": 0})
+    assert "core 0" in text
+
+
+def test_incompatible_version_is_rejected_even_when_untested_is_allowed():
+    options = {"relay_addrs": ["tcp://r:1"], "connector_core": 3}
+    text = problems(builder="gravity", builder_options=options, client_version="4.4.2",
+                    client_sha256="0" * 64, allow_untested=True)
+    assert ">=4.5.0" in text
+
+
+def test_untested_version_needs_opt_in_and_a_checksum():
+    assert "sv_allow_untested" in problems(client_version="4.5.1", client_sha256="0" * 64)
+    assert "sha256" in problems(client_version="4.5.1", allow_untested=True)
+    result = plan(client_version="4.5.1", client_sha256="0" * 64, allow_untested=True)
+    assert result["release"]["sha256"] == "0" * 64
+
+
+def test_tpu_modes():
+    argv = plan(tpu={"mode": "relayer", "relayer_url": "http://r:1"})["argv"]
+    assert value(argv, "--relayer-url") == "http://r:1"
+    argv = plan(tpu={"mode": "custom", "address": "1.2.3.4:5", "forwards_address": "1.2.3.4:6"})["argv"]
+    assert value(argv, "--public-tpu-address") == "1.2.3.4:5"
+    assert "forwards_address" in problems(tpu={"mode": "custom", "address": "1.2.3.4:5"})
+    assert "relayer" in problems(
+        builder="gravity", builder_options={"relay_addrs": ["tcp://r:1"], "connector_core": 3},
+        tpu={"mode": "relayer", "relayer_url": "http://r:1"})
+
+
+def test_operator_flags_replace_add_and_remove():
+    argv = plan(flags={"--rpc-port": 9000, "--no-xdp": None, "--new": True})["argv"]
+    assert value(argv, "--rpc-port") == "9000"
+    assert argv.count("--rpc-port") == 1
+    assert "--no-xdp" not in argv
+    assert "--new" in argv
+
+
+def test_flag_a_builder_forbids_is_rejected():
+    text = problems(builder="gravity", flags={"--bam-url": "http://b"},
+                    builder_options={"relay_addrs": ["tcp://r:1"], "connector_core": 3})
+    assert "--bam-url" in text
+
+
+def test_unknown_names_list_the_choices():
+    assert "gravity, jito, native" in problems(builder="nope")
+    assert "mainnet, testnet" in problems(cluster="devnet")
+
+
+def test_private_builder_from_another_directory(tmp_path):
+    (tmp_path / "mine").mkdir()
+    (tmp_path / "mine/builder.yaml").write_text(
+        'default_client: jito\nclients: {jito: ">=4.4.0"}\nflags: {--mine: "{rpc_port}"}\n')
+    assert value(plan([tmp_path], builder="mine")["argv"], "--mine") == "8899"
+
+
+@pytest.mark.parametrize("version, wanted, expected", [
+    ("4.5.2", ">=4.4.0", True), ("4.10.0", ">=4.9.0", True), ("4.5.0-rc.1", ">=4.5.0", False),
+    ("4.5.0", ">=4.5.0-rc.1", True), ("4.6.0", ">=4.5.0,<4.6.0", False),
+])
+def test_versions(version, wanted, expected):
+    assert version_matches(version, wanted) is expected

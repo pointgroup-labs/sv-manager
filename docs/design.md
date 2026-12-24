@@ -1,0 +1,89 @@
+# sv-manager v2 design
+
+sv-manager turns a clean Ubuntu server into a Solana validator and operates it afterwards.
+It is an Ansible collection, `pointgroup.sv_manager`, driven by `make`.
+
+## Configuration
+
+A host needs an address, a cluster and a block builder. Everything else has a default.
+
+```yaml
+my-validator:
+  ansible_host: 192.0.2.10
+  sv_cluster: testnet
+  sv_builder: jito
+  sv_vote_account: <pubkey>
+```
+
+Two kinds of data file describe what can run. The roles contain no client or builder names.
+
+- `clients/<name>.yaml`: where the validator binary comes from and the flags it always needs.
+- `builders/<name>/builder.yaml`: compatible clients, conflicts, flags, options, and an
+  optional sidecar process.
+
+`sv_client_paths` and `sv_builder_paths` list the directories to search, so a private
+repository adds its own without a fork. A builder names its default client; `sv_client` and
+`sv_client_version` override it.
+
+The resolver (`plugins/module_utils/resolver.py`) turns these files and the host's variables
+into one plan: release, flags, sidecar. It rejects a bad combination before anything changes on
+the server. A client version outside the tested list needs `sv_allow_untested: true`.
+
+## Bundles
+
+`make setup` never changes what a crash would restart. It writes a new bundle and points
+`staged` at it:
+
+```
+/opt/sv-manager/
+  releases/<client>-<version>/     unpacked release, verified by sha256
+  bundles/<id>/                    start.sh, builder files, plan.json
+  staged  -> bundles/<id>
+  current -> bundles/<id>          the only path systemd runs
+```
+
+The bundle id is a hash of its content, so an unchanged configuration gives the same bundle.
+`make start` moves `current` to `staged`, and only while the validator is stopped.
+
+## Identity
+
+The first start uses an unstaked identity created on the host. `make activate` switches to the
+staked one and refuses unless it can prove that no other node votes with it: the cluster is
+advancing, the vote account's last vote is not, and gossip shows the identity nowhere else. A
+failed check counts as "unknown", and unknown means refuse.
+
+After activation a restart keeps the staked identity, because a lone validator should recover
+from a crash without help. Set `sv_resume_staked: false` for hosts that belong to a failover pair.
+
+## Builders with a sidecar
+
+One unit, `sv-builder.service`, runs any sidecar from the bundle. A builder that advertises
+another TPU address restores the validator's own through `ExecStopPost`, which systemd runs
+after a crash as well. `make builder-stop` stops the sidecar; the validator then builds blocks
+with its own scheduler.
+
+## Disks
+
+sv-manager formats only the devices listed in `sv_disks`, and never one that holds a file
+system, a partition table or a mount.
+
+## Safety defaults
+
+- `ENV` defaults to testnet. Changing mainnet needs `CONFIRM=yes`.
+- SSH host keys are checked.
+- Secrets never appear on a command line.
+- RPC and metrics listen on localhost.
+
+## Tests
+
+- Unit tests cover the resolver and the activation checks.
+- A systemd container with a stub validator runs the whole flow, twice, and expects no change
+  the second time.
+- On an x86-64 runner, the real client binary must accept the rendered flags.
+- Before a release, a testnet server must go from clean Ubuntu to a caught-up node.
+
+## Scope
+
+Stage 1: the `jito` client and the builders `native`, `jito` and `gravity`. Next: BAM, Harmonic,
+Agave built from source, restart and upgrade with rollback, hotswap, monitoring, Firedancer,
+Rakurai.

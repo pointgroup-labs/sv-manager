@@ -1,0 +1,59 @@
+# Flags shared by every client built from Agave. Not a client on its own.
+abstract: true
+binary: agave-validator
+clusters:
+  testnet:
+    genesis_hash: 4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY
+    entrypoints:
+      - entrypoint.testnet.solana.com:8001
+      - entrypoint2.testnet.solana.com:8001
+      - entrypoint3.testnet.solana.com:8001
+    known_validators:
+      - 5D1fNXzvv5NjV1ysLjirC4WY92RNsVH18vjmcszZd8on
+      - dDzy5SR3AXdYWVqbDEkVFdvSPCtS9ihF5kJkHCtXoFs
+      - Ft5fbkqNa76vnsjYNwjDZUXoTWpP7VYm3mtsaQckQADN
+      - eoKpUABi59aT4rR9HGS3LcMecfut9x7zJyodWWP43YQ
+      - 9QxCLckBiJc783jnMvXZubK4wH86Eqqvashtrwvcsgkv
+  mainnet:
+    genesis_hash: 5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d
+    entrypoints:
+      - entrypoint.mainnet-beta.solana.com:8001
+      - entrypoint2.mainnet-beta.solana.com:8001
+      - entrypoint3.mainnet-beta.solana.com:8001
+      - entrypoint4.mainnet-beta.solana.com:8001
+      - entrypoint5.mainnet-beta.solana.com:8001
+    known_validators:
+      - 7Np41oeYqPefeNQEHSv1UDhYrehxin3NStELsSKCT4K2
+      - GdnSyH3YtwcxFvQrVVJMm1JhTS4QVX7MFsX56uJLUfiZ
+      - DE1bawNcRJB9rVm3buyMVfr8mBEoyyu73NBovf2oXJsJ
+      - CakcnaRDHka2gXyfbEd2d3xsvkJkqsLw2akB3zsN1D2S
+flags:
+  --identity: "{identity_link}"
+  --vote-account: "{vote_account}"
+  --authorized-voter: "{staked_identity}"
+  --expected-genesis-hash: "{genesis_hash}"
+  --entrypoint: "{entrypoints}"
+  --known-validator: "{known_validators}"
+  --only-known-rpc: true
+  --ledger: "{ledger_dir}"
+  --limit-blockstore-size: "{blockstore_shreds}"
+  --accounts: "{accounts_dir}"
+  --snapshots: "{snapshots_dir}"
+  --log: "{log_file}"
+  --gossip-port: "{gossip_port}"
+  --dynamic-port-range: "{port_range}"
+  --rpc-port: "{rpc_port}"
+  --rpc-bind-address: 127.0.0.1
+  --private-rpc: true
+  --full-rpc-api: true
+  --wal-recovery-mode: skip_any_corrupted_record
+  --poh-pinned-cpu-core: "{poh_core}"
+  # On by default since Agave 4.2; it needs capabilities the unit does not grant.
+  --no-xdp: true
+tpu_modes:
+  own: {}
+  custom:
+    needs: [address, forwards_address]
+    flags:
+      --public-tpu-address: "{tpu_address}"
+      --public-tpu-forwards-address: "{tpu_forwards_address}"

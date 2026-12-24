@@ -1,0 +1,15 @@
+namespace: pointgroup
+name: sv_manager
+version: 2.0.0-alpha.1
+readme: README.md
+authors:
+  - Point Group Labs (https://github.com/pointgroup-labs)
+description: Deploy and operate Solana validators
+license_file: LICENSE
+tags: [solana, validator, infrastructure, linux]
+repository: https://github.com/pointgroup-labs/sv-manager
+issues: https://github.com/pointgroup-labs/sv-manager/issues
+dependencies:
+  ansible.posix: ">=1.6.0"
+  community.general: ">=10.0.0"
+build_ignore: [.claude, .github, .venv, .collections, .idea, inventory, keys, tests, CNAME, _config.yml, "*.tar.gz"]

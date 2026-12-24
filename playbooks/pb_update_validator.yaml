@@ -1,9 +1,0 @@
----
-- name: update solana validator
-  hosts: all
-  serial: 1
-  become: yes
-  roles:
-    - solana_cli
-    - solana_validator_bootstrap
-    - solana_validator_restart
