@@ -7,6 +7,16 @@ import yaml
 
 REFERENCE = re.compile(r"\{([a-z_|]+)\}")
 CORES = re.compile(r"\d+(-\d+)?(,\d+(-\d+)?)*")
+ADDRESS = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
+CLIENT_KEYS = {
+    "abstract", "binary", "clusters", "dir", "extends", "flags", "forbidden_flags", "identify", "options",
+    "release", "tpu_modes", "xdp", "xdp_over_bonds",
+}  # fmt: skip
+BUILDER_KEYS = {
+    "chrony", "clients", "clusters", "default_client", "dir", "flags", "forbidden_flags", "options",
+    "sidecar", "tpu_modes",
+}  # fmt: skip
+SIDECAR_KEYS = {"binary", "capabilities", "config", "flags", "source", "start", "stop_post"}
 MERGED_KEYS = ("clusters", "flags", "options", "tpu_modes")
 
 
@@ -28,6 +38,13 @@ def load_definitions(directories, filename):
     return found
 
 
+def _check_definition(kind, name, definition, known, required):
+    problems = [f"{kind} {name}: unknown key {key}" for key in sorted(set(definition) - known)]
+    problems += [f"{kind} {name}: {key} is missing" for key in required if key not in definition]
+    if problems:
+        raise PlanError(problems)
+
+
 def version_key(version):
     release, _, pre = version.partition("-")
     numbers = tuple(int(part) for part in release.split("."))
@@ -46,7 +63,10 @@ def version_matches(version, constraint):
         "==": lambda other: current == other,
     }
     for part in constraint.split(","):
-        operator, other = re.fullmatch(r"\s*(>=|<=|==|>|<)\s*(\S+)\s*", part).groups()
+        found = re.fullmatch(r"\s*(>=|<=|==|>|<)\s*(\d\S*)\s*", part)
+        if not found:
+            raise PlanError([f"version rule {constraint!r} must look like >=4.5.0,<4.6.0"])
+        operator, other = found.groups()
         if not checks[operator](version_key(other)):
             return False
     return True
@@ -55,8 +75,11 @@ def version_matches(version, constraint):
 def resolve(node, clients, builders):
     problems = []
     builder = _pick("builder", node.get("builder"), builders)
+    _check_definition("builder", node["builder"], builder, BUILDER_KEYS, ("default_client", "clients"))
+    _check_definition("the sidecar of", node["builder"], builder.get("sidecar", {}), SIDECAR_KEYS, ())
     client_name = node.get("client") or builder["default_client"]
     client = _inherit(_pick("client", client_name, clients), clients)
+    _check_definition("client", client_name, client, CLIENT_KEYS, ("binary", "clusters", "flags", "release"))
     cluster = node.get("cluster")
     _pick("cluster", cluster, client["clusters"])
 
@@ -78,7 +101,11 @@ def resolve(node, clients, builders):
     _check_environment(node.get("environment") or {}, problems)
 
     release = _release(node, client_name, client, builder, problems)
-    tpu_flags = _tpu(node.get("tpu") or {}, client, builder, params, problems)
+    tpu_flags = _tpu(node, client, builder, params, problems)
+
+    _check_node(node, params, client, problems)
+    if problems:
+        raise PlanError(problems)
 
     managed = {**client["flags"], **builder.get("flags", {}), **tpu_flags, **xdp_flags}
     flags = {flag: _render(value, params) for flag, value in managed.items()}
@@ -95,8 +122,6 @@ def resolve(node, clients, builders):
             for flag in definition.get("forbidden_flags", [])
             if flags.get(flag) not in (None, False)
         )
-    if not params.get("vote_account"):
-        problems.append("sv_vote_account is required")
     if problems:
         raise PlanError(problems)
 
@@ -111,9 +136,9 @@ def resolve(node, clients, builders):
         "chrony": builder.get("chrony"),
         "sidecar": _sidecar(builder, params),
         "sidecar_processes": {
-            pathlib.Path(d["sidecar"]["binary"]).name: name
+            pathlib.Path(d["sidecar"].get("binary") or d["sidecar"]["source"]["artifact"]).name: name
             for name, d in builders.items()
-            if "binary" in d.get("sidecar", {})
+            if "sidecar" in d
         },
         "xdp": {**node["xdp"], "over_bonds": client.get("xdp_over_bonds", False)}
         if node.get("xdp")
@@ -121,6 +146,33 @@ def resolve(node, clients, builders):
         "clients": {name: d["identify"] for name, d in clients.items() if "identify" in d},
         "params": params,
     }
+
+
+def _check_node(node, params, client, problems):
+    if not ADDRESS.fullmatch(str(params.get("vote_account"))):
+        problems.append(f"sv_vote_account must be an address, got {params.get('vote_account')!r}")
+    if node.get("user") == "root":
+        problems.append("sv_user must not be root")
+    if int(node.get("restart_idle_slots") or 0) < 0:
+        problems.append("sv_restart_idle_slots must not be negative")
+    ports = re.fullmatch(r"(\d+)-(\d+)", str(params["port_range"]))
+    if not ports or not 1024 <= int(ports[1]) < int(ports[2]) <= 65535:
+        problems.append(f"sv_port_range must look like 8000-8030, got {params['port_range']!r}")
+    for name in ("rpc_port", "gossip_port"):
+        if not 1024 <= int(params[name]) <= 65535:
+            problems.append(f"sv_{name} must be 1024..65535, got {params[name]}")
+    # Other parts of sv-manager use these values too. The voter may differ from the identity on purpose.
+    own = {
+        flag: names[0]
+        for flag, value in client["flags"].items()
+        if isinstance(value, str) and (names := REFERENCE.findall(value)) and names[0] in node["params"]
+    }
+    own.pop("--authorized-voter", None)
+    for flag in node.get("flags") or {}:
+        if not str(flag).startswith("--"):
+            problems.append(f"sv_flags: {flag} must start with --")
+        elif flag in own:
+            problems.append(f"sv_flags: use sv_{own[flag]} instead of {flag}")
 
 
 def _sidecar(builder, params):
@@ -255,25 +307,26 @@ def _release(node, name, client, builder, problems):
     return {"version": version, "url": url, "sha256": checksum}
 
 
-def _tpu(tpu, client, builder, params, problems):
+def _tpu(node, client, builder, params, problems):
+    tpu = node.get("tpu") or {}
     mode = tpu.get("mode", "own")
     modes = client["tpu_modes"]
     allowed = [m for m in modes if m in builder.get("tpu_modes", modes)]
     if mode not in allowed:
         problems.append(
-            f"sv_tpu.mode {mode!r} does not work with builder {_builder_name(builder)}, "
+            f"sv_tpu.mode {mode!r} does not work with builder {node['builder']}, "
             f"choose one of: {', '.join(allowed)}"
         )
         return {}
-    for name in modes[mode].get("needs", []):
-        params[name if name.startswith("tpu_") else f"tpu_{name}"] = tpu.get(name)
+    needs = modes[mode].get("needs", [])
+    problems.extend(
+        f"sv_tpu.{name} has no meaning in mode {mode}" for name in sorted(set(tpu) - {"mode", *needs})
+    )
+    for name in needs:
+        params[f"tpu_{name}"] = tpu.get(name)
         if not tpu.get(name):
             problems.append(f"sv_tpu.{name} is required for mode {mode}")
     return modes[mode].get("flags", {})
-
-
-def _builder_name(builder):
-    return pathlib.Path(builder["dir"]).name
 
 
 def _render(template, params):
@@ -282,6 +335,9 @@ def _render(template, params):
         return template
 
     def lookup(expression):
+        unknown = sorted(set(expression.split("|")) - set(params))
+        if unknown:
+            raise PlanError([f"{template!r}: nothing is called {', '.join(unknown)}"])
         return next((params[n] for n in expression.split("|") if params.get(n) is not None), None)
 
     whole = REFERENCE.fullmatch(template)

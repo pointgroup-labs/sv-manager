@@ -36,10 +36,10 @@ flags:
   --known-validator: "{known_validators}"
   --only-known-rpc: true
   --ledger: "{ledger_dir}"
-  --limit-blockstore-size: "{blockstore_shreds}"
+  --limit-blockstore-size: true
   --accounts: "{accounts_dir}"
   --snapshots: "{snapshots_dir}"
-  --log: "{log_file}"
+  --log: "{log_dir}/validator.log"
   --gossip-port: "{gossip_port}"
   --dynamic-port-range: "{port_range}"
   --rpc-port: "{rpc_port}"

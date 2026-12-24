@@ -22,5 +22,3 @@ sidecar:
   start: "{binary} {config}"
   stop_post: "{binary} restore-tpu {config}"
   capabilities: [CAP_SYS_NICE]
-  needs_own_tpu: true
-  health_url: http://127.0.0.1:9093/health

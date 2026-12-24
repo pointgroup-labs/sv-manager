@@ -12,12 +12,11 @@ NODE = {
     "params": {
         "identity_link": "/k/identity.json",
         "staked_identity": "/k/staked.json",
-        "vote_account": "Vote111",
+        "vote_account": "Vote111111111111111111111111111111111111111",
         "ledger_dir": "/l",
         "accounts_dir": "/a",
         "snapshots_dir": "/s",
-        "log_file": "/log",
-        "blockstore_shreds": True,
+        "log_dir": "/log",
         "gossip_port": 8001,
         "port_range": "8000-8030",
         "rpc_port": 8899,
@@ -126,9 +125,9 @@ def test_tpu_modes():
 
 
 def test_operator_flags_replace_add_and_remove():
-    argv = plan(flags={"--rpc-port": 9000, "--only-known-rpc": None, "--new": True})["argv"]
-    assert value(argv, "--rpc-port") == "9000"
-    assert argv.count("--rpc-port") == 1
+    argv = plan(flags={"--wal-recovery-mode": "x", "--only-known-rpc": None, "--new": True})["argv"]
+    assert value(argv, "--wal-recovery-mode") == "x"
+    assert argv.count("--wal-recovery-mode") == 1
     assert "--only-known-rpc" not in argv
     assert "--new" in argv
 
@@ -175,7 +174,7 @@ def test_harmonic_takes_everything_from_its_region():
     assert value(argv, "--block-engine-url") == "https://testnet.be.harmonic.gg"
     assert (value(argv, "--strategy"), value(argv, "--num-workers")) == ("fba", "8")
     assert result["chrony"] == "chrony.conf" and plan()["chrony"] is None
-    assert result["sidecar_processes"] == {"harmonic-scheduler": "harmonic"}
+    assert result["sidecar_processes"] == {"harmonic-scheduler": "harmonic", "connector": "gravity"}
     argv = plan(builder="harmonic", cluster="mainnet", builder_options={"region": "fra"})["sidecar"]["argv"]
     assert value(argv, "--remote-tpu-url") == "https://fra.tpu.harmonic.gg"
 
@@ -215,6 +214,53 @@ def test_private_builder_from_another_directory(tmp_path):
         'default_client: jito\nclients: {jito: ">=4.4.0"}\nflags: {--mine: "{rpc_port}"}\n'
     )
     assert value(plan([tmp_path], builder="mine")["argv"], "--mine") == "8899"
+
+
+@pytest.mark.parametrize(
+    "definition, reason",
+    [
+        ("flag: {--x: 1}", "unknown key flag"),
+        ('flags: {--x: "{reigon}"}', "nothing is called reigon"),
+        ('flags: {--x: "http://{reigon}/"}', "nothing is called reigon"),
+        ('clients: {jito: "4.4.0"}', "must look like"),
+        ("sidecar: {binry: x}", "unknown key binry"),
+    ],
+)
+def test_a_mistake_in_a_builder_file_is_named(tmp_path, definition, reason):
+    (tmp_path / "mine").mkdir()
+    start = "default_client: jito\n" + ("" if "clients" in definition else 'clients: {jito: ">=4.4.0"}\n')
+    (tmp_path / "mine/builder.yaml").write_text(start + definition)
+    with pytest.raises(PlanError, match=reason):
+        plan([tmp_path], builder="mine")
+
+
+def test_a_builder_file_needs_its_clients(tmp_path):
+    (tmp_path / "mine").mkdir()
+    (tmp_path / "mine/builder.yaml").write_text("default_client: jito\n")
+    with pytest.raises(PlanError, match="clients is missing"):
+        plan([tmp_path], builder="mine")
+
+
+@pytest.mark.parametrize(
+    "changes, reason",
+    [
+        ({"user": "root"}, "sv_user"),
+        ({"restart_idle_slots": -1}, "sv_restart_idle_slots"),
+        ({"params": {**NODE["params"], "vote_account": "<vote account address>"}}, "sv_vote_account"),
+        ({"params": {**NODE["params"], "port_range": "8000"}}, "sv_port_range"),
+        ({"params": {**NODE["params"], "rpc_port": 99999}}, "sv_rpc_port"),
+        ({"flags": {"rpc-port": 1}}, "must start with --"),
+        ({"flags": {"--ledger": "/x"}}, "use sv_ledger_dir"),
+        ({"flags": {"--identity": "/x"}}, "--identity"),
+        ({"tpu": {"address": "1.2.3.4:5"}}, "sv_tpu.address has no meaning in mode own"),
+    ],
+)
+def test_a_setting_that_cannot_work_is_refused(changes, reason):
+    assert reason in problems(**changes)
+
+
+def test_the_voter_may_differ_from_the_identity():
+    assert value(plan(flags={"--authorized-voter": "/v.json"})["argv"], "--authorized-voter") == "/v.json"
 
 
 @pytest.mark.parametrize(
