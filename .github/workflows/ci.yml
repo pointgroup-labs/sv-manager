@@ -49,4 +49,14 @@ jobs:
         with: {python-version: "3.13"}
       - run: pip install ansible-core cryptography
       - run: make install
+      - id: sidecar
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .sidecar-cache
+          key: sidecar-${{ matrix.builder }}-${{ hashFiles('builders/**', 'roles/release/**') }}
       - run: tests/e2e/real.sh ${{ matrix.builder }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always() && steps.sidecar.outputs.cache-hit != 'true' && hashFiles('.sidecar-cache/*') != ''
+        with:
+          path: .sidecar-cache
+          key: ${{ steps.sidecar.outputs.cache-primary-key }}

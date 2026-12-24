@@ -35,14 +35,18 @@ case $builder in
 esac
 printf 'sv_builder: %s\nsv_builder_options: %s\n' "$builder" "$options" > "$work/builder.yml"
 
+# CI keeps the sidecar's slow build between runs.
+sudo mkdir -p /opt/sv-manager/releases .sidecar-cache
+sudo find .sidecar-cache -type f -exec cp -p {} /opt/sv-manager/releases/ \;
 sv setup "-e @$work/builder.yml"
+sudo find /opt/sv-manager/releases -maxdepth 1 -name 'builder-*' -exec cp -p {} .sidecar-cache/ \;
 sv setup "-e @$work/builder.yml" | tee "$work/second"
 grep -Eq 'changed=0 ' "$work/second" || { echo "FAIL $builder: second setup changed something"; exit 1; }
 
 if [ "$builder" = gravity ]; then
   # The connector has no config check; reaching the absent validator proves that it accepted the file.
   sidecar=$(echo /opt/sv-manager/releases/builder-gravity-*)
-  sed -e 's/@OWN_TPU@/192.0.2.1:8009/; s/@OWN_TPU_FORWARDS@/192.0.2.1:8010/' /opt/sv-manager/staged/builder.conf \
+  sudo sed -e 's/@OWN_TPU@/192.0.2.1:8009/; s/@OWN_TPU_FORWARDS@/192.0.2.1:8010/' /opt/sv-manager/staged/builder.conf \
     | sudo -u solana tee /home/solana/connector.toml >/dev/null
   sudo -u solana timeout 20 "$sidecar" restore-tpu /home/solana/connector.toml 2>&1 | tee "$work/connector" || true
   grep -qi 'admin' "$work/connector" && ! grep -q 'config' "$work/connector" || { echo "FAIL gravity: configuration"; exit 1; }
