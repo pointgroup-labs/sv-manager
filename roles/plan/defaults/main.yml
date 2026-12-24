@@ -1,0 +1,38 @@
+---
+# What to run
+sv_builder: native
+sv_builder_options: {}
+sv_client: ""
+sv_client_version: ""
+sv_client_options: {}
+sv_client_url: ""
+sv_client_sha256: ""
+sv_allow_untested: false
+sv_tpu: {mode: own}
+sv_flags: {}
+sv_poh_core:
+sv_resume_staked: true
+
+# Where definitions come from; a private repository appends its own directories
+sv_client_paths: ["{{ role_path }}/../../clients"]
+sv_builder_paths: ["{{ role_path }}/../../builders"]
+
+# Where things live
+sv_user: solana
+sv_root: /opt/sv-manager
+sv_keys_dir: /etc/sv-manager/keys
+sv_data_dir: /mnt/solana
+sv_ledger_dir: "{{ sv_data_dir }}/ledger"
+sv_accounts_dir: "{{ sv_data_dir }}/accounts"
+sv_snapshots_dir: "{{ sv_data_dir }}/snapshots"
+sv_log_dir: /var/log/sv-manager
+sv_identity_link: "{{ sv_keys_dir }}/identity.json"
+sv_staked_identity: "{{ sv_keys_dir }}/staked.json"
+sv_unstaked_identity: "{{ sv_keys_dir }}/unstaked.json"
+sv_local_keys_dir: "{{ inventory_dir }}/../keys/{{ inventory_hostname }}"
+
+# Network
+sv_gossip_port: 8001
+sv_port_range: 8000-8030
+sv_rpc_port: 8899
+sv_cluster_rpc: "https://api.{{ {'mainnet': 'mainnet-beta'}.get(sv_cluster, sv_cluster) }}.solana.com"

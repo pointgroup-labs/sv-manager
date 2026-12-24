@@ -2,6 +2,7 @@ import copy
 import pathlib
 
 import pytest
+
 from resolver import PlanError, load_definitions, resolve, version_matches
 
 ROOT = pathlib.Path(__file__).parents[2]
@@ -9,10 +10,18 @@ NODE = {
     "cluster": "testnet",
     "builder": "jito",
     "params": {
-        "identity_link": "/k/identity.json", "staked_identity": "/k/staked.json",
-        "vote_account": "Vote111", "ledger_dir": "/l", "accounts_dir": "/a",
-        "snapshots_dir": "/s", "log_file": "/log", "blockstore_shreds": True,
-        "gossip_port": 8001, "port_range": "8000-8030", "rpc_port": 8899, "poh_core": None,
+        "identity_link": "/k/identity.json",
+        "staked_identity": "/k/staked.json",
+        "vote_account": "Vote111",
+        "ledger_dir": "/l",
+        "accounts_dir": "/a",
+        "snapshots_dir": "/s",
+        "log_file": "/log",
+        "blockstore_shreds": True,
+        "gossip_port": 8001,
+        "port_range": "8000-8030",
+        "rpc_port": 8899,
+        "poh_core": None,
     },
 }
 
@@ -73,8 +82,9 @@ def test_all_problems_are_reported_together():
 
 def test_shared_cpu_core_is_rejected():
     params = {**NODE["params"], "poh_core": 3}
-    text = problems(builder="gravity", params=params,
-                    builder_options={"relay_addrs": ["tcp://r:1"], "connector_core": 3})
+    text = problems(
+        builder="gravity", params=params, builder_options={"relay_addrs": ["tcp://r:1"], "connector_core": 3}
+    )
     assert "core 3" in text
 
 
@@ -85,8 +95,13 @@ def test_unpinned_poh_still_owns_core_zero():
 
 def test_incompatible_version_is_rejected_even_when_untested_is_allowed():
     options = {"relay_addrs": ["tcp://r:1"], "connector_core": 3}
-    text = problems(builder="gravity", builder_options=options, client_version="4.4.2",
-                    client_sha256="0" * 64, allow_untested=True)
+    text = problems(
+        builder="gravity",
+        builder_options=options,
+        client_version="4.4.2",
+        client_sha256="0" * 64,
+        allow_untested=True,
+    )
     assert ">=4.5.0" in text
 
 
@@ -104,8 +119,10 @@ def test_tpu_modes():
     assert value(argv, "--public-tpu-address") == "1.2.3.4:5"
     assert "forwards_address" in problems(tpu={"mode": "custom", "address": "1.2.3.4:5"})
     assert "relayer" in problems(
-        builder="gravity", builder_options={"relay_addrs": ["tcp://r:1"], "connector_core": 3},
-        tpu={"mode": "relayer", "relayer_url": "http://r:1"})
+        builder="gravity",
+        builder_options={"relay_addrs": ["tcp://r:1"], "connector_core": 3},
+        tpu={"mode": "relayer", "relayer_url": "http://r:1"},
+    )
 
 
 def test_operator_flags_replace_add_and_remove():
@@ -117,8 +134,11 @@ def test_operator_flags_replace_add_and_remove():
 
 
 def test_flag_a_builder_forbids_is_rejected():
-    text = problems(builder="gravity", flags={"--bam-url": "http://b"},
-                    builder_options={"relay_addrs": ["tcp://r:1"], "connector_core": 3})
+    text = problems(
+        builder="gravity",
+        flags={"--bam-url": "http://b"},
+        builder_options={"relay_addrs": ["tcp://r:1"], "connector_core": 3},
+    )
     assert "--bam-url" in text
 
 
@@ -130,13 +150,20 @@ def test_unknown_names_list_the_choices():
 def test_private_builder_from_another_directory(tmp_path):
     (tmp_path / "mine").mkdir()
     (tmp_path / "mine/builder.yaml").write_text(
-        'default_client: jito\nclients: {jito: ">=4.4.0"}\nflags: {--mine: "{rpc_port}"}\n')
+        'default_client: jito\nclients: {jito: ">=4.4.0"}\nflags: {--mine: "{rpc_port}"}\n'
+    )
     assert value(plan([tmp_path], builder="mine")["argv"], "--mine") == "8899"
 
 
-@pytest.mark.parametrize("version, wanted, expected", [
-    ("4.5.2", ">=4.4.0", True), ("4.10.0", ">=4.9.0", True), ("4.5.0-rc.1", ">=4.5.0", False),
-    ("4.5.0", ">=4.5.0-rc.1", True), ("4.6.0", ">=4.5.0,<4.6.0", False),
-])
+@pytest.mark.parametrize(
+    "version, wanted, expected",
+    [
+        ("4.5.2", ">=4.4.0", True),
+        ("4.10.0", ">=4.9.0", True),
+        ("4.5.0-rc.1", ">=4.5.0", False),
+        ("4.5.0", ">=4.5.0-rc.1", True),
+        ("4.6.0", ">=4.5.0,<4.6.0", False),
+    ],
+)
 def test_versions(version, wanted, expected):
     assert version_matches(version, wanted) is expected

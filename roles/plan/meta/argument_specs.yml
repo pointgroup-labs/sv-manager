@@ -1,0 +1,34 @@
+---
+argument_specs:
+  main:
+    short_description: Settings of one validator, resolved into sv_plan
+    options:
+      sv_cluster: {type: str, required: true, choices: [testnet, mainnet], description: "Cluster to join."}
+      sv_vote_account: {type: str, required: true, description: "Vote account address."}
+      sv_builder: {type: str, default: native, description: "Who builds blocks. A folder in sv_builder_paths."}
+      sv_builder_options: {type: dict, default: {}, description: "Options listed in the builder's builder.yaml."}
+      sv_client: {type: str, default: "", description: "Validator client. Empty takes the builder's default."}
+      sv_client_version: {type: str, default: "", description: "Client version. Empty takes the tested default."}
+      sv_client_options: {type: dict, default: {}, description: "Options listed in the client's file."}
+      sv_client_url: {type: str, default: "", description: "Archive to install instead of the official one. May contain {version}."}
+      sv_client_sha256: {type: str, default: "", description: "Checksum of the archive, required for untested versions."}
+      sv_allow_untested: {type: bool, default: false, description: "Accept a client version outside the tested list."}
+      sv_tpu: {type: dict, default: {mode: own}, description: "Where transactions arrive: own, relayer (relayer_url) or custom (address, forwards_address)."}
+      sv_flags: {type: dict, default: {}, description: "Validator flags to add or replace. true adds a bare flag, null removes one."}
+      sv_poh_core: {type: int, description: "CPU core of the PoH thread. The client uses core 0 when unset."}
+      sv_resume_staked: {type: bool, default: true, description: "Keep the staked identity after a restart. Set false on hosts of a failover pair."}
+      sv_client_paths: {type: list, elements: path, description: "Directories with client files."}
+      sv_builder_paths: {type: list, elements: path, description: "Directories with builder folders."}
+      sv_user: {type: str, default: solana, description: "User that runs the validator."}
+      sv_root: {type: path, default: /opt/sv-manager, description: "Releases and bundles."}
+      sv_keys_dir: {type: path, default: /etc/sv-manager/keys, description: "Keys on the host."}
+      sv_local_keys_dir: {type: path, description: "Directory on this machine that holds identity.json of the host."}
+      sv_data_dir: {type: path, default: /mnt/solana, description: "Parent of the ledger, accounts and snapshots."}
+      sv_ledger_dir: {type: path, description: "Ledger directory."}
+      sv_accounts_dir: {type: path, description: "Accounts directory."}
+      sv_snapshots_dir: {type: path, description: "Snapshots directory."}
+      sv_log_dir: {type: path, default: /var/log/sv-manager, description: "Validator log directory."}
+      sv_gossip_port: {type: int, default: 8001, description: "Gossip port."}
+      sv_port_range: {type: str, default: 8000-8030, description: "Port range of the validator, opened in the firewall."}
+      sv_rpc_port: {type: int, default: 8899, description: "RPC port, on localhost only."}
+      sv_cluster_rpc: {type: str, description: "Cluster RPC used to check who votes."}

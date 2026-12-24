@@ -1,0 +1,37 @@
+---
+- name: Look for the staked identity on this machine
+  ansible.builtin.stat:
+    path: "{{ sv_local_keys_dir }}/identity.json"
+    get_checksum: false
+  delegate_to: localhost
+  become: false
+  register: sv_local_identity
+
+- name: Look for validators sv-manager does not run
+  ansible.builtin.shell: >-
+    for pid in $(pgrep -x '{{ sv_plan.binary[:15] }}'); do
+    grep -q sv-validator.service "/proc/$pid/cgroup" || echo "$pid"; done
+  register: sv_foreign_validators
+  changed_when: false
+  check_mode: false
+
+- name: Check the host
+  ansible.builtin.assert:
+    that: item.ok
+    fail_msg: "{{ item.problem }}"
+    quiet: true
+  loop:
+    - ok: "{{ ansible_facts.distribution == 'Ubuntu' and ansible_facts.distribution_version is version('22.04', '>=') }}"
+      problem: "Needs Ubuntu 22.04 or newer, found {{ ansible_facts.distribution }} {{ ansible_facts.distribution_version }}."
+    - ok: "{{ ansible_facts.architecture == 'x86_64' or sv_client_url | length > 0 }}"
+      problem: "Official releases are x86_64 only, this host is {{ ansible_facts.architecture }}."
+    - ok: "{{ ansible_facts.processor_nproc >= sv_min_cores }}"
+      problem: "Needs {{ sv_min_cores }} CPU threads, found {{ ansible_facts.processor_nproc }}."
+    - ok: "{{ ansible_facts.memtotal_mb >= sv_min_memory_gb * 1000 * 0.95 }}"
+      problem: "Needs {{ sv_min_memory_gb }} GB of memory, found {{ (ansible_facts.memtotal_mb / 1000) | round | int }} GB."
+    - ok: "{{ sv_local_identity.stat.exists }}"
+      problem: "Put the staked identity keypair at {{ sv_local_keys_dir }}/identity.json."
+    - ok: "{{ sv_foreign_validators.stdout_lines | length == 0 }}"
+      problem: "A validator that sv-manager does not manage is running (pid {{ sv_foreign_validators.stdout_lines | join(', ') }})."
+  loop_control:
+    label: "{{ item.problem if not item.ok else 'ok' }}"

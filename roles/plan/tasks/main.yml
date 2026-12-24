@@ -1,0 +1,36 @@
+---
+- name: Resolve the configuration
+  pointgroup.sv_manager.plan:
+    client_paths: "{{ sv_client_paths }}"
+    builder_paths: "{{ sv_builder_paths }}"
+    node:
+      cluster: "{{ sv_cluster }}"
+      builder: "{{ sv_builder }}"
+      builder_options: "{{ sv_builder_options }}"
+      client: "{{ sv_client }}"
+      client_version: "{{ sv_client_version }}"
+      client_options: "{{ sv_client_options }}"
+      client_url: "{{ sv_client_url }}"
+      client_sha256: "{{ sv_client_sha256 }}"
+      allow_untested: "{{ sv_allow_untested }}"
+      tpu: "{{ sv_tpu }}"
+      flags: "{{ sv_flags }}"
+      params:
+        vote_account: "{{ sv_vote_account }}"
+        identity_link: "{{ sv_identity_link }}"
+        staked_identity: "{{ sv_staked_identity }}"
+        ledger_dir: "{{ sv_ledger_dir }}"
+        accounts_dir: "{{ sv_accounts_dir }}"
+        snapshots_dir: "{{ sv_snapshots_dir }}"
+        log_file: "{{ sv_log_dir }}/validator.log"
+        blockstore_shreds: true
+        gossip_port: "{{ sv_gossip_port }}"
+        port_range: "{{ sv_port_range }}"
+        rpc_port: "{{ sv_rpc_port }}"
+        poh_core: "{{ sv_poh_core }}"
+  register: sv_resolved
+
+- name: Keep the plan
+  ansible.builtin.set_fact:
+    sv_plan: "{{ sv_resolved.plan }}"
+    sv_release_dir: "{{ sv_root }}/releases/{{ sv_resolved.plan.client }}-{{ sv_resolved.plan.version }}-{{ sv_resolved.plan.release.sha256[:12] }}"

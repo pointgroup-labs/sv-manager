@@ -38,8 +38,10 @@ def version_key(version):
 def version_matches(version, constraint):
     current = version_key(version)
     checks = {
-        ">=": lambda other: current >= other, "<=": lambda other: current <= other,
-        ">": lambda other: current > other, "<": lambda other: current < other,
+        ">=": lambda other: current >= other,
+        "<=": lambda other: current <= other,
+        ">": lambda other: current > other,
+        "<": lambda other: current < other,
         "==": lambda other: current == other,
     }
     for part in constraint.split(","):
@@ -122,7 +124,8 @@ def _inherit(client, clients):
 def _options(owner, specs, given, problems):
     problems.extend(
         f"{owner}.{name} is unknown, choose one of: {', '.join(sorted(specs)) or 'none'}"
-        for name in sorted(set(given) - set(specs)))
+        for name in sorted(set(given) - set(specs))
+    )
     values = {}
     for name, spec in specs.items():
         value = values[name] = given.get(name, spec.get("default"))
@@ -137,7 +140,8 @@ def _options(owner, specs, given, problems):
             problems.append(f"{owner}.{name} must not be empty")
         elif kind is int and not spec.get("min", 0) <= value <= spec.get("max", value):
             problems.append(
-                f"{owner}.{name} must be {spec.get('min', 0)}..{spec.get('max', '')}, got {value}")
+                f"{owner}.{name} must be {spec.get('min', 0)}..{spec.get('max', '')}, got {value}"
+            )
     return values
 
 
@@ -148,7 +152,9 @@ def _check_cores(cores, problems):
             owners.setdefault(core, []).append(name)
     problems.extend(
         f"CPU core {core} is assigned to {' and '.join(names)}, each needs its own"
-        for core, names in owners.items() if len(names) > 1)
+        for core, names in owners.items()
+        if len(names) > 1
+    )
 
 
 def _release(node, name, client, builder, problems):
@@ -158,13 +164,17 @@ def _release(node, name, client, builder, problems):
     checksum = node.get("client_sha256") or known
     wanted = builder["clients"].get(name)
     if wanted is None:
-        problems.append(f"builder {node['builder']} does not support client {name}, "
-                        f"it supports: {', '.join(sorted(builder['clients']))}")
+        problems.append(
+            f"builder {node['builder']} does not support client {name}, "
+            f"it supports: {', '.join(sorted(builder['clients']))}"
+        )
     elif not version_matches(version, wanted):
         problems.append(f"builder {node['builder']} needs {name} {wanted}, got {version}")
     if known is None and not node.get("allow_untested"):
-        problems.append(f"{name} {version} is not tested, set sv_allow_untested: true to use it "
-                        f"(tested: {', '.join(spec['tested'])})")
+        problems.append(
+            f"{name} {version} is not tested, set sv_allow_untested: true to use it "
+            f"(tested: {', '.join(spec['tested'])})"
+        )
     if not checksum:
         problems.append(f"{name} {version} needs sv_client_sha256, the sha256 of its archive")
     url = (node.get("client_url") or spec["url"]).replace("{version}", version)
@@ -176,8 +186,10 @@ def _tpu(tpu, client, builder, params, problems):
     modes = client["tpu_modes"]
     allowed = [m for m in modes if m in builder.get("tpu_modes", modes)]
     if mode not in allowed:
-        problems.append(f"sv_tpu.mode {mode!r} does not work with builder {_builder_name(builder)}, "
-                        f"choose one of: {', '.join(allowed)}")
+        problems.append(
+            f"sv_tpu.mode {mode!r} does not work with builder {_builder_name(builder)}, "
+            f"choose one of: {', '.join(allowed)}"
+        )
         return {}
     for name in modes[mode].get("needs", []):
         params[name if name.startswith("tpu_") else f"tpu_{name}"] = tpu.get(name)
