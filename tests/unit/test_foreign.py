@@ -16,6 +16,7 @@ from foreign import (
     xdp,
 )
 from handover import judge
+from service import as_running
 
 from solana import Refused
 
@@ -64,6 +65,14 @@ def test_the_vote_history_cannot_be_given_up():
     old, new = {**OLD, "--tower": ["/t"]}, {**OLD, "--ledger": ["/new"]}
     _, problems, _ = compare(old, new, ["--ledger", "--tower"])
     assert len(problems) == 2
+
+
+def test_another_value_needs_a_decision_too():
+    old = {**OLD, "--rpc-bind-address": ["0.0.0.0"], "--entrypoint": ["a"]}
+    new = {**OLD, "--rpc-bind-address": ["127.0.0.1"], "--entrypoint": ["b"]}
+    notes, problems, inventory = compare(old, new)
+    assert len(notes) == 1 and len(problems) == 1
+    assert inventory == {"sv_flags": {"--rpc-bind-address": "0.0.0.0"}}
 
 
 def test_default_directories_count():
@@ -183,15 +192,35 @@ def test_units_looks_into_start_scripts(tmp_path):
     script = tmp_path / "start.sh"
     script.write_text('#!/bin/bash\nP=("--identity" "k")\nexec agave-validator "${P[@]}"\n')
     (tmp_path / "sol.service").write_text(f"[Service]\nExecStart={script}\n")
+    for number, start in enumerate((f"/bin/bash {script}", f"/usr/bin/taskset -c 1 {script}")):
+        (tmp_path / f"wrapped{number}.service").write_text(f"[Service]\nExecStart={start}\n")
     (tmp_path / "exporter.service").write_text("[Service]\nExecStart=/bin/exporter --bin agave-validator\n")
     (tmp_path / "sv-validator.service").write_text(f"[Service]\nExecStart={script}\n")
-    assert units([tmp_path]) == ["sol.service"]
+    assert units([tmp_path]) == ["sol.service", "wrapped0.service", "wrapped1.service"]
 
 
 def test_a_handover_never_starts_voting():
     node = {"staked_pubkey": "Me", "target_boots_as": "Me", "source": "a", "target": "b"}
     with pytest.raises(Refused, match="would start as"):
         judge(node, "Other")
+
+
+def test_a_handover_never_silences_an_unknown_voter():
+    node = {"staked_pubkey": "Me", "target_boots_as": "Unstaked", "source": "a", "target": "b"}
+    account = {"votePubkey": "V", "nodePubkey": "Other", "lastVote": 1}
+    votes = {"current": [account], "delinquent": []}
+    node |= {"local_rpc": "l", "vote_account": "V"}
+    with pytest.raises(Refused, match="votes as Other"):
+        judge(node, "Other", call=lambda *_: votes)
+    account["nodePubkey"] = "Me"
+    assert judge(node, "Other", call=lambda *_: votes)[0] is True
+
+
+def test_the_running_process_knows_its_port_better_than_the_inventory():
+    node = {"local_rpc": "http://127.0.0.1:1", "ledger": "/new"}
+    running = as_running(node, {"argv": ["--rpc-port", "8899", "--ledger", "/old"]})
+    assert running == {"local_rpc": "http://127.0.0.1:8899", "ledger": "/old"}
+    assert as_running(node, None) == node
 
 
 def test_a_dead_source_is_replaced_only_if_nobody_votes():

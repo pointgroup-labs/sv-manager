@@ -10,13 +10,13 @@ short_description: Switch a running validator to its staked identity
 description:
   - Refuses unless every check proves that no other node votes with the identity.
 options:
-  validator: {description: Path of the agave-validator binary., type: path, required: true}
-  ledger: {description: Ledger directory., type: path, required: true}
   staked_keypair: {description: Staked identity keypair on the host., type: path, required: true}
+  unstaked_keypair: {description: Unstaked identity keypair on the host., type: path, required: true}
   staked_pubkey: {description: Public key of that keypair., type: str, required: true}
   unstaked_pubkey: {description: Identity the validator starts with., type: str, required: true}
   vote_account: {description: Vote account address., type: str, required: true}
   identity_link: {description: Symlink the validator boots from., type: path, required: true}
+  moved_from: {description: Gossip address of a stopped node that gossip still shows., type: str, default: ""}
   resume_staked: {description: Keep the staked identity after a restart., type: bool, default: true}
   local_rpc: {description: RPC of this validator., type: str, required: true}
   cluster_rpc: {description: Independent RPC of the cluster., type: str, required: true}
@@ -26,6 +26,11 @@ author: Point Group Labs (@pointgroup-labs)
 
 try:
     from ansible.module_utils.basic import AnsibleModule
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.service import (
+        VALIDATOR,
+        as_running,
+        process_of,
+    )
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.solana import (
         Refused,
         RpcError,
@@ -34,6 +39,8 @@ try:
         rpc,
     )
 except ImportError:  # unit tests import the file directly
+    from service import VALIDATOR, as_running, process_of
+
     from solana import Refused, RpcError, check_vote_is_idle, point_link, rpc
 
 
@@ -48,11 +55,17 @@ def check_nobody_votes(node, call=rpc, sleep=time.sleep):
             raise Refused(f"{cluster} serves another cluster than this validator")
 
         check_vote_is_idle(node, identity, call, sleep)
+        # Gossip keeps a staked node for about an epoch after it stopped, also this host's own past.
+        peers = call(node["local_rpc"], "getClusterNodes")
+        here = {peer.get("gossip") for peer in peers if peer["pubkey"] == node["unstaked_pubkey"]}
         for peer in call(cluster, "getClusterNodes"):
-            if peer["pubkey"] == identity:
+            address = peer.get("gossip")
+            if peer["pubkey"] == identity and address not in here | {node["moved_from"]}:
                 raise Refused(
-                    f"gossip shows {identity} running at {peer.get('gossip')}; stop that "
-                    "node or switch it to an unstaked identity, then retry in a minute"
+                    f"gossip shows {identity} at {address}. Stop the validator there and disable its "
+                    "service, or a reboot makes both vote. Gossip forgets a stopped node only after about "
+                    "an epoch; if you are sure that it is off, repeat with "
+                    f"ARGS='-e sv_moved_from={address}'"
                 )
     except RpcError as error:
         raise Refused(f"cannot prove that {identity} is idle: {error}") from error
@@ -61,13 +74,13 @@ def check_nobody_votes(node, call=rpc, sleep=time.sleep):
 def main():
     module = AnsibleModule(
         argument_spec={
-            "validator": {"type": "path", "required": True},
-            "ledger": {"type": "path", "required": True},
             "staked_keypair": {"type": "path", "required": True, "no_log": False},
+            "unstaked_keypair": {"type": "path", "required": True, "no_log": False},
             "staked_pubkey": {"type": "str", "required": True},
             "unstaked_pubkey": {"type": "str", "required": True},
             "vote_account": {"type": "str", "required": True},
             "identity_link": {"type": "path", "required": True},
+            "moved_from": {"type": "str", "default": ""},
             "resume_staked": {"type": "bool", "default": True},
             "local_rpc": {"type": "str", "required": True},
             "cluster_rpc": {"type": "str", "required": True},
@@ -75,10 +88,13 @@ def main():
         },
         supports_check_mode=True,
     )
-    node = module.params
+    process = process_of(VALIDATOR)
+    if process is None:
+        module.fail_json(msg="The validator does not run.")
+    node = as_running(module.params, process)
 
     def validator(*arguments):
-        return module.run_command([node["validator"], "--ledger", node["ledger"], *arguments])
+        return module.run_command([process["program"], "--ledger", node["ledger"], *arguments])
 
     def running_identity():
         code, output, error = validator("contact-info", "--output", "json")
@@ -105,8 +121,9 @@ def main():
             )
 
     link_changed = False
-    if node["resume_staked"] and not module.check_mode:
-        link_changed = point_link(node["identity_link"], node["staked_keypair"])
+    if not module.check_mode:
+        boot = "staked_keypair" if node["resume_staked"] else "unstaked_keypair"
+        link_changed = point_link(node["identity_link"], node[boot])
     module.exit_json(changed=not already_active or link_changed, identity=node["staked_pubkey"])
 
 

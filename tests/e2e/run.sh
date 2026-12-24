@@ -1,5 +1,5 @@
 #!/bin/bash
-# One scenario against a systemd container with a stub validator: lifecycle, activate, restart, migrate, settings, sidecar or host.
+# One scenario against a systemd container with a stub validator: lifecycle, activate, restart, port, migrate, settings, sidecar or host.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 scenario=$1
@@ -17,7 +17,7 @@ cleanup() {
 trap cleanup EXIT
 
 docker run -d --name "$name" --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
-  geerlingguy/docker-ubuntu2404-ansible:latest >/dev/null
+  "geerlingguy/docker-ubuntu${UBUNTU:-2404}-ansible:latest" >/dev/null
 
 # Two "versions" of the stub client; the flag list is the real one.
 for version in 1 2; do
@@ -44,7 +44,7 @@ mkdir /srv/cluster && cd /srv/cluster && tar -xzf /srv/v1.tar.gz --strip-compone
 mv agave-validator cluster-rpc
 python3 -c 'print([3] * 64)' > other.json && python3 -c 'print([1] * 64)' > staked.json
 systemd-run --quiet --unit cluster-rpc /srv/cluster/cluster-rpc --ledger /srv/cluster --identity /srv/cluster/other.json \
-  --authorized-voter /srv/cluster/staked.json --vote-account VoteAccount --rpc-port 8900
+  --authorized-voter /srv/cluster/staked.json --vote-account Vote111111111111111111111111111111111111111 --rpc-port 8900
 chmod -R a+rX /srv && git config --system --add safe.directory '*'
 IN
 
@@ -58,7 +58,7 @@ all:
       ansible_host: $name
       ansible_user: root
       sv_cluster: testnet
-      sv_vote_account: VoteAccount
+      sv_vote_account: Vote111111111111111111111111111111111111111
       sv_client_version: "4.5.1"
       sv_allow_untested: true
       sv_client_url: "file:///srv/v{{ stub | default(1) }}.tar.gz"
@@ -130,6 +130,14 @@ sv status || fail status
 grep -q "$staked (staked)" "$work/out" || fail "status shows the role"
 grep -q 'apply it with `make restart`' "$work/out" || fail "status shows the staged version"
 step status
+
+sv deploy "-e sv_resume_staked=false" || fail "deploy for a failover pair"
+expect "a host of a failover pair boots unstaked" \
+  "$(on readlink /etc/sv-manager/keys/identity.json) $(identity)" "/etc/sv-manager/keys/unstaked.json $staked"
+python3 -c 'print([3] * 64)' > "$work/keys/node/identity.json"
+sv deploy && fail "another identity was installed by accident"
+grep -q 'sv_replace_identity' "$work/out" || fail "refusal names the way"
+expect "the identity on the host is kept" "$(on head -c 5 /etc/sv-manager/keys/staked.json)" "[1, 1"
 }
 
 # A voting validator with version 2 staged.
@@ -155,7 +163,7 @@ expect "through the validator's own exit" "$(on cat /mnt/solana/ledger/exits)" e
 
 on systemctl stop sv-validator
 sv restart "-e stub=2" || fail "restart of a stopped validator"
-expect "a stopped validator is started" "$(identity)" "$staked"
+expect "a stopped validator is started" "$(on systemctl is-active sv-validator) $(identity)" "active $staked"
 
 on ln -sfn /etc/sv-manager/keys/staked.json /etc/sv-manager/keys/identity.json
 on bash -c "printf $unstaked > /mnt/solana/ledger/running-identity"
@@ -172,6 +180,22 @@ step "a crash loop is reported"
 on rm /mnt/solana/ledger/crash; sleep 3
 }
 
+port() {
+sv deploy || fail deploy
+sv activate || fail activate
+sv deploy "-e sv_rpc_port=8898" || fail "deploy of another port"
+on bash -c 'echo "[100, 100000]" > /tmp/leader-slots'
+pid=$(main_pid)
+sv restart "-e sv_rpc_port=8898 -e sv_restart_wait_minutes=0" && fail "restarted before a leader slot"
+grep -q 'Nothing changed: the next gap' "$work/out" || fail "the running port is asked"
+expect "a new RPC port does not hide the voting validator" "$(main_pid)" "$pid"
+on rm /tmp/leader-slots
+sv restart "-e sv_rpc_port=8898" || fail "restart with another port"
+sv deploy "" || fail "deploy of the old port"
+sv restart "" || fail "restart with the old port"
+expect "and restarts to the old port again" "$(identity)" "$staked"
+}
+
 # A validator set up by v1 or by hand: a start script, other directories, the staked key at boot.
 migrate() {
 on useradd --create-home --shell /bin/bash solana
@@ -186,7 +210,7 @@ cat > /home/solana/start-agave.sh <<'S'
 PARAMS=(
   "--identity" "/home/solana/.secrets/identity.json"
   "--authorized-voter" "/home/solana/.secrets/identity.json"
-  "--vote-account" "VoteAccount"
+  "--vote-account" "Vote111111111111111111111111111111111111111"
   "--ledger" "/mnt/ledger" "--accounts" "/mnt/ramdisk/accounts" "--snapshots" "/mnt/snapshots"
   "--limit-ledger-size" "50000000" "--rpc-port" "8899" "--commission-bps" "500"
   "--shred-receiver-address" "192.0.2.9:20000" "--shred-receiver-address" "64.130.53.76:8001" "--no-port-check" "--enable-scheduler-bindings"
@@ -217,6 +241,7 @@ IN
 sleep 2
 old_pid() { on systemctl show -P MainPID solana-validator; }
 active() { on systemctl is-active "$1" || true; }
+sv migrate-back && fail "migrate-back without a migration"
 schedulers() { echo "$(active harmonic-scheduler) $(active sv-builder) $(on pgrep -fc 'bash .*/harmonic-scheduler')"; }
 state() { echo "$(active solana-validator) $(active sv-validator) $(on cat /mnt/ledger/running-identity)"; }
 pid=$(old_pid)
@@ -243,7 +268,7 @@ sv_builder: harmonic
 sv_builder_options: {region: slc, strategy: fifo}
 sv_xdp: {cores: auto}
 sv_environment: {METRICS: password}
-sv_migrate_accept: [--no-port-check]
+sv_migrate_accept: [--no-port-check, --limit-blockstore-size]
 Y
 sv migrate "-e @$work/legacy.yml" DRYRUN=1 || fail "preview"
 expect "the preview changes nothing" "$(old_pid) $(on ls /opt)" "$pid "
@@ -277,13 +302,21 @@ step "chrony gets the settings of the builder"
 expect "XDP gets its capabilities" "$(on bash -c 'grep CapEff /proc/$(systemctl show -P MainPID sv-validator)/status')" \
   "$(printf 'CapEff:\t000000c000003000')"
 
+sv migrate "-e @$work/legacy.yml" || fail "second migrate"
+grep -q 'already runs this validator' "$work/out" || fail "second migrate explains itself"
+step "a second migrate changes nothing"
+
 sv migrate-back "-e @$work/legacy.yml" || fail migrate-back
+sv migrate-back "-e @$work/legacy.yml" || fail "second migrate-back"
 expect "migrate-back returns to the old service" "$(state) $(schedulers)" "active inactive $staked active inactive 1"
 on systemctl start sv-validator && fail "two validators could run"
 expect "and blocks the new one" "$(on systemctl is-enabled sv-validator || true) $(state)" "disabled active inactive $staked"
 }
 
 settings() {
+sv deploy "-e sv_buildr=jito" && fail "a misspelled variable was ignored"
+grep -q 'did you mean sv_builder' "$work/out" || fail "the right name is suggested"
+step "a misspelled variable is refused"
 echo '{"sv_xdp": {"cores": "auto", "interface": "eth9"}}' > "$work/xdp.json"
 sv deploy "-e @$work/xdp.json" && fail "XDP on a missing interface"
 grep -q 'no network interface eth9' "$work/out" || fail "the missing interface is named"
@@ -300,6 +333,10 @@ sv deploy "-vv --diff -e @$work/environment.json" || fail "deploy with a variabl
 grep -q zebra "$work/out" && fail "the output shows a value"
 expect "the validator gets the exact value of a variable" \
   "$(on bash -c 'tr "\0" "\n" < /proc/$(systemctl show -P MainPID sv-validator)/environ | grep TRICKY')" 'TRICKY=zebra "b" \c $d'
+on touch /var/log/sv-manager/validator.log
+on logrotate --force /etc/logrotate.d/sv-manager
+sleep 1
+expect "log rotation tells the validator to reopen its log" "$(on cat /mnt/solana/ledger/reopened)" yes
 }
 
 sidecar() {

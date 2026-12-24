@@ -17,13 +17,20 @@ author: Point Group Labs (@pointgroup-labs)
 
 try:
     from ansible.module_utils.basic import AnsibleModule
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.service import (
+        VALIDATOR,
+        as_running,
+        process_of,
+    )
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.solana import (
         RpcError,
+        read_vote,
         rpc,
-        vote_state,
     )
 except ImportError:  # unit tests import the file directly
-    from solana import RpcError, rpc, vote_state
+    from service import VALIDATOR, as_running, process_of
+
+    from solana import RpcError, read_vote, rpc
 
 
 def host_of(address):
@@ -42,14 +49,7 @@ def describe(node, call=rpc):
 
     def identity():
         running = call(node["local_rpc"], "getIdentity")["identity"]
-        state = vote_state(
-            call(
-                node["cluster_rpc"],
-                "getVoteAccounts",
-                [{"votePubkey": node["vote_account"], "keepUnstakedDelinquents": True}],
-            ),
-            node["vote_account"],
-        )
+        state = read_vote(node["cluster_rpc"], node["vote_account"], call)
         role = "staked" if state and state[0] == running else "unstaked"
         return f"{running} ({role})"
 
@@ -58,14 +58,7 @@ def describe(node, call=rpc):
         return f"{local}, {max(0, call(node['cluster_rpc'], 'getSlot') - local)} behind the cluster"
 
     def last_vote():
-        state = vote_state(
-            call(
-                node["cluster_rpc"],
-                "getVoteAccounts",
-                [{"votePubkey": node["vote_account"], "keepUnstakedDelinquents": True}],
-            ),
-            node["vote_account"],
-        )
+        state = read_vote(node["cluster_rpc"], node["vote_account"], call)
         if state is None:
             return "vote account not found"
         return f"{state[1]}, {call(node['cluster_rpc'], 'getSlot') - state[1]} slots ago"
@@ -97,7 +90,7 @@ def main():
         },
         supports_check_mode=True,
     )
-    node = module.params
+    node = as_running(module.params, process_of(VALIDATOR))
 
     def link(path):
         return os.path.basename(os.readlink(path)) if os.path.islink(path) else "none"
@@ -107,7 +100,7 @@ def main():
 
     current, staged = link(f"{node['root']}/current"), link(f"{node['root']}/staged")
     lines = [
-        f"validator: {unit('sv-validator.service')}",
+        f"validator: {unit(VALIDATOR)}",
         f"bundle: {current}"
         + ("" if staged == current else f" ({staged} is staged, apply it with `make restart`)"),
         f"after a restart: {link(node['identity_link'])}",

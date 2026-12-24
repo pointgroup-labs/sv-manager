@@ -1,4 +1,19 @@
 ---
+# Ubuntu 24.04 restarts services after library updates, at any time and without asking.
+- name: Create the needrestart configuration directory
+  ansible.builtin.file:
+    path: /etc/needrestart/conf.d
+    state: directory
+    mode: "0755"
+
+- name: Keep Ubuntu from restarting the validator
+  ansible.builtin.copy:
+    content: |
+      # Written by sv-manager. Library updates take effect with `make restart`.
+      $nrconf{override_rc}{qr(^sv-(validator|builder)\.service$)} = 0;
+    dest: /etc/needrestart/conf.d/sv-manager.conf
+    mode: "0644"
+
 - name: Install packages
   ansible.builtin.apt:
     name: [bzip2, ca-certificates, chrony, curl, git, logrotate, ufw, util-linux, xfsprogs]
@@ -45,6 +60,7 @@
     owner: "{{ sv_user }}"
     group: "{{ sv_user }}"
     mode: "0750"
+    follow: false  # the validator's user owns the parents, a link could point anywhere
   loop: "{{ [sv_data_dir, sv_ledger_dir, sv_accounts_dir, sv_snapshots_dir, sv_log_dir] | unique }}"
 
 - name: Read the kernel settings
@@ -52,7 +68,7 @@
   register: sv_kernel
   changed_when: false
   check_mode: false
-  when: sv_sysctl
+  when: sv_sysctl | bool
 
 # Another validator or a tuned host may need more, so nothing is lowered.
 - name: Raise the kernel settings
@@ -64,7 +80,7 @@
   loop_control:
     index_var: sv_index
     label: "{{ item.key }}"
-  when: sv_sysctl and sv_kernel.stdout_lines[sv_index] | int <= item.value | int
+  when: sv_sysctl | bool and sv_kernel.stdout_lines[sv_index] | int <= item.value | int
 
 - name: Rotate the validator log
   ansible.builtin.copy:
@@ -80,10 +96,11 @@
         compress
         delaycompress
         postrotate
-          systemctl kill --signal=USR1 --kill-whom=main sv-validator.service || true
+          pid=$(systemctl show --property MainPID --value sv-validator.service)
+          [ "$pid" = 0 ] || kill -USR1 "$pid"
         endscript
       }
 
 - name: Configure the firewall
   ansible.builtin.include_tasks: firewall.yml
-  when: sv_firewall
+  when: sv_firewall | bool

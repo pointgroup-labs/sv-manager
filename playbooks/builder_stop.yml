@@ -6,6 +6,7 @@
   hosts: "{{ sv_hosts | default('all') }}"
   become: true
   gather_facts: false
+  serial: 1
   tasks:
     - name: Stop the sidecar until the next `make restart`
       ansible.builtin.systemd_service:

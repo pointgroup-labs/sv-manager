@@ -17,11 +17,16 @@
         tasks_from: read
         public: true
 
+    - name: Look at the validator
+      pointgroup.sv_manager.probe:
+        local_rpc: "http://127.0.0.1:{{ sv_rpc_port }}"
+      register: sv_first
+
     - name: Wait until the validator has caught up (Ctrl-C is safe)
       pointgroup.sv_manager.probe:
         local_rpc: "http://127.0.0.1:{{ sv_rpc_port }}"
       register: sv_probe
-      until: sv_probe.healthy or not sv_probe.active or ansible_check_mode
+      until: sv_probe.healthy or not sv_probe.active or sv_probe.restarts > sv_first.restarts + 2 or ansible_check_mode
       retries: "{{ sv_catch_up_minutes | int * 6 }}"
       delay: 10
 
@@ -31,11 +36,17 @@
         fail_msg: "The validator is stopped. Start it with `make restart NODE={{ inventory_hostname }}`."
         quiet: true
 
+    - name: Require a validator that stays up
+      ansible.builtin.assert:
+        that: sv_probe.restarts <= sv_first.restarts + 2
+        fail_msg: "The validator keeps crashing. Read its log and `journalctl -u sv-validator` on the host."
+        quiet: true
+
     - name: Switch to the staked identity
       pointgroup.sv_manager.activate:
-        validator: "{{ sv_release_dir }}/bin/{{ sv_plan.binary }}"
-        ledger: "{{ sv_ledger_dir }}"
         staked_keypair: "{{ sv_staked_identity }}"
+        unstaked_keypair: "{{ sv_unstaked_identity }}"
+        moved_from: "{{ sv_moved_from }}"
         staked_pubkey: "{{ sv_staked_pubkey }}"
         unstaked_pubkey: "{{ sv_unstaked_pubkey }}"
         vote_account: "{{ sv_vote_account }}"

@@ -35,24 +35,10 @@ try:
         sidecars,
         units,
     )
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.service import run_as_owner
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.solana import RpcError, rpc
-except ImportError:  # unit tests import the file directly
-    from foreign import (
-        TIP_FLAGS,
-        compare,
-        compare_client,
-        compare_environment,
-        compare_sidecar,
-        environment,
-        identify,
-        parse,
-        processes,
-        pubkey,
-        sidecars,
-        units,
-    )
-
-    from solana import RpcError, rpc
+except ImportError:  # ansible-doc and linters read the file outside of Ansible
+    pass
 
 NOT_CARRIED = (
     "CPUAffinity",
@@ -89,6 +75,11 @@ def main():
     if module.params["argv"] is None:
         module.exit_json(changed=False, **result)
 
+    if not running:
+        module.fail_json(
+            msg="No validator runs outside of sv-manager. If a migration was interrupted, "
+            "`make migrate-back` starts the old service again."
+        )
     if len(running) != 1:
         module.fail_json(msg=f"Expected one validator to migrate, found {result['running']}.")
     old = running[0]
@@ -105,7 +96,7 @@ def main():
         module.fail_json(msg=f"The running validator does not answer: {error}")
 
     accepted, new = module.params["accepted"], tuple(module.params["client"])
-    reported = module.run_command([old["image"], "--version"])[1]
+    reported = run_as_owner(module, old, "--version")[1]
     client = identify(old["image"], reported, module.params["clients"])
     if "unknown" in client:
         module.fail_json(
@@ -144,7 +135,6 @@ def main():
         sidecar=beside[0]["unit"] if beside else "",
         identity=identity,
         boots_as=pubkey(flags["--identity"][0]),
-        identity_file=flags["--identity"][0],
         authorized_voters=[pubkey(v) for v in flags.get("--authorized-voter", flags["--identity"])],
         notes=notes,
         problems=problems,

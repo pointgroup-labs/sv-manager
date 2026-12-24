@@ -40,6 +40,8 @@ VARIABLES = {
 }
 # The migration handles these itself.
 HANDLED = ("--identity", "--authorized-voter", "--log")
+# Two lists of public nodes serve the same purpose.
+CLUSTER_FLAGS = ("--entrypoint", "--known-validator")
 # The vote history lives here. Without it the validator could contradict its own votes.
 NEVER_ACCEPTED = ("--ledger", "--tower")
 BUILDERS = {
@@ -117,8 +119,9 @@ def units(directories=("/etc/systemd/system", "/lib/systemd/system")):
             if not path.is_file() or path.name == "sv-validator.service":
                 continue
             text = path.read_text(errors="replace")
-            for script in re.findall(r"^ExecStart=[-@:+!]*(\S+)", text, re.M):
-                script = pathlib.Path(script)
+            commands = re.findall(r"^ExecStart=[-@:+!]*(.+)", text, re.M)
+            for word in " ".join(commands).split():
+                script = pathlib.Path(word.strip("'\""))
                 if script.is_file() and script.stat().st_size < 1_000_000:
                     content = script.read_bytes()
                     if content.startswith(b"#!"):
@@ -281,10 +284,10 @@ def compare(old, new, accepted=(), versions=("0.0", "0.0")):
             notes.append(f"{change} (accepted)")
         elif flag in BUILDERS and flag not in new:
             problems.append(f"{flag}: this validator works with {BUILDERS[flag]}; choose a sv_builder for it")
-        elif flag not in new or flag in VARIABLES or flag in NEVER_ACCEPTED:
+        elif flag in CLUSTER_FLAGS and flag in new:
+            notes.append(change)
+        else:
             problems.append(change)
             suggest(flag, values)
-        else:
-            notes.append(change)
     notes += [f"{flag}: new, {show(new[flag])}" for flag in sorted(set(new) - set(old) - set(HANDLED))]
     return notes, problems, inventory

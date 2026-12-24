@@ -3,6 +3,7 @@
 
 import os
 import pathlib
+import signal
 import time
 
 DOCUMENTATION = r"""
@@ -16,6 +17,7 @@ options:
   target: {description: Unit to start., type: str, required: true}
   target_boots_as: {description: Public key the target starts with., type: str, required: true}
   sidecar: {description: Unit that belongs to the source and stops first., type: str, default: ""}
+  root: {description: sv-manager directory on the host., type: path, required: true}
   target_sidecar: {description: Unit that belongs to the target and starts after it., type: str, default: ""}
   allow_down: {description: Go on when the source does not answer., type: bool, default: false}
   ledger: {description: Ledger directory., type: path, required: true}
@@ -23,8 +25,8 @@ options:
   vote_account: {description: Vote account address., type: str, required: true}
   local_rpc: {description: RPC of this validator., type: str, required: true}
   cluster_rpc: {description: Independent RPC of the cluster., type: str, required: true}
-  idle_slots: {description: Slots without a leader slot that the change needs., type: int, default: 4000}
-  max_delinquent: {description: Highest delinquent stake in percent., type: float, default: 5}
+  idle_slots: {description: Slots without a leader slot that the change needs., type: int, required: true}
+  max_delinquent: {description: Highest delinquent stake in percent., type: float, required: true}
   watch_seconds: {description: How long to watch the vote account., type: int, default: 20}
 author: Point Group Labs (@pointgroup-labs)
 """
@@ -32,17 +34,25 @@ author: Point Group Labs (@pointgroup-labs)
 try:
     from ansible.module_utils.basic import AnsibleModule
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.foreign import processes
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.service import (
+        VALIDATOR,
+        as_running,
+        process_of,
+        run_as_owner,
+        sync_sidecar,
+    )
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.solana import (
         Refused,
         RpcError,
         check_vote_is_idle,
+        is_voter,
         moment,
         rpc,
     )
 except ImportError:  # unit tests import the file directly
     from foreign import processes
 
-    from solana import Refused, RpcError, check_vote_is_idle, moment, rpc
+    from solana import Refused, RpcError, check_vote_is_idle, is_voter, moment, rpc
 
 
 def block_file(unit):
@@ -59,7 +69,9 @@ def judge(node, running, call=rpc, idle=check_vote_is_idle):
     if target == staked and running != staked:
         raise Refused(f"{node['source']} runs {running}, but {node['target']} would start as {target}")
     if running == staked:
-        return moment(node, call)
+        return moment(node, staked, call)
+    if is_voter(node, running, call):
+        raise Refused(f"{node['source']} votes as {running}, but the staked identity in keys/ is {staked}")
     return True, "the validator does not vote", 0
 
 
@@ -70,6 +82,7 @@ def main():
             "target": {"type": "str", "required": True},
             "target_boots_as": {"type": "str", "required": True},
             "sidecar": {"type": "str", "default": ""},
+            "root": {"type": "path", "required": True},
             "target_sidecar": {"type": "str", "default": ""},
             "allow_down": {"type": "bool", "default": False},
             "ledger": {"type": "path", "required": True},
@@ -77,8 +90,8 @@ def main():
             "vote_account": {"type": "str", "required": True},
             "local_rpc": {"type": "str", "required": True},
             "cluster_rpc": {"type": "str", "required": True},
-            "idle_slots": {"type": "int", "default": 4000},
-            "max_delinquent": {"type": "float", "default": 5},
+            "idle_slots": {"type": "int", "required": True},
+            "max_delinquent": {"type": "float", "required": True},
             "watch_seconds": {"type": "int", "default": 20},
         },
         supports_check_mode=True,
@@ -105,7 +118,8 @@ def main():
         if unit:
             systemctl("enable", "--now", "--no-block", unit, check=False)
 
-    old = next((p for p in processes() if p["unit"] == source), None)
+    old = process_of(source)
+    node = as_running(node, old)
     if any(p["unit"] != source for p in processes()):
         module.fail_json(msg="Nothing changed: another validator runs on this host.")
     try:
@@ -123,12 +137,12 @@ def main():
     if not ready or module.check_mode:
         module.exit_json(changed=ready, done=False, ready=ready, reason=reason, wait_seconds=seconds)
 
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)  # finish even if the SSH connection drops
     if node["sidecar"]:
         systemctl("disable", "--now", node["sidecar"], check=False)
     block(source)
     if running is not None:
-        command = [old["program"], "--ledger", node["ledger"], "exit", "--force"]
-        code, output, error = module.run_command(command)
+        code, output, error = run_as_owner(module, old, "--ledger", node["ledger"], "exit", "--force")
         if code != 0 and os.path.exists(f"/proc/{old['pid']}"):
             allow(source)
             start_sidecar(node["sidecar"])
@@ -151,6 +165,8 @@ def main():
         module.fail_json(msg=f"systemd could not start {target}; {source} runs again: {error or output}")
     systemctl("disable", source, check=False)
     systemctl("enable", target)
+    if target == VALIDATOR:
+        sync_sidecar(module, node["root"])
     start_sidecar(node["target_sidecar"])
     module.exit_json(changed=True, done=True, ready=True, reason=reason, wait_seconds=0, restarts=0)
 

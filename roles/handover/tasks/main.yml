@@ -4,6 +4,7 @@
     source: "{{ sv_source }}"
     target: "{{ sv_target }}"
     target_boots_as: "{{ sv_target_boots_as }}"
+    root: "{{ sv_root }}"
     sidecar: "{{ sv_source_sidecar }}"
     target_sidecar: "{{ sv_target_sidecar }}"
     allow_down: "{{ sv_allow_down }}"

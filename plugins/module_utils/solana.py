@@ -44,9 +44,20 @@ def vote_state(accounts, vote_account):
     return None
 
 
+def read_vote(url, vote_account, call=rpc):
+    """Return `(node_pubkey, last_vote)` of a vote account, or None."""
+    options = {"votePubkey": vote_account, "keepUnstakedDelinquents": True}
+    return vote_state(call(url, "getVoteAccounts", [options]), vote_account)
+
+
+def is_voter(node, running, call=rpc):
+    """Say whether the identity `running` votes for the vote account, whatever the inventory calls it."""
+    state = read_vote(node["local_rpc"], node["vote_account"], call)
+    return running == node["staked_pubkey"] or bool(state and state[0] == running)
+
+
 def _sample(call, url, vote_account):
-    accounts = call(url, "getVoteAccounts", [{"votePubkey": vote_account, "keepUnstakedDelinquents": True}])
-    state = vote_state(accounts, vote_account)
+    state = read_vote(url, vote_account, call)
     if state is None:
         raise Refused(f"the cluster does not know vote account {vote_account}")
     return {"slot": call(url, "getSlot"), "node": state[0], "last_vote": state[1]}
@@ -97,20 +108,20 @@ def next_gap(slot, last, leader_slots, need):
     return None, largest
 
 
-def moment(node, call=rpc):
-    """Say whether a voting validator can stop now: `(ready, reason, seconds until it may)`."""
+def moment(node, identity, call=rpc):
+    """Say whether the voting validator `identity` can stop now: `(ready, reason, seconds until it may)`."""
     local = node["local_rpc"]
     epoch = call(local, "getEpochInfo")
     first = epoch["absoluteSlot"] - epoch["slotIndex"]
     try:
-        schedule = call(local, "getLeaderSchedule", [first, {"identity": node["staked_pubkey"]}])
+        schedule = call(local, "getLeaderSchedule", [first, {"identity": identity}])
     except RpcError as error:
         if error.code != IDENTITY_NOT_IN_SCHEDULE:
             raise
         schedule = {}
     if schedule is None:
         raise RpcError("getLeaderSchedule: no schedule for this epoch")
-    mine = schedule.get(node["staked_pubkey"], [])
+    mine = schedule.get(identity, [])
     last = epoch["slotsInEpoch"] - 1
     wait, largest = next_gap(epoch["slotIndex"], last, mine, node["idle_slots"])
     if wait != 0:

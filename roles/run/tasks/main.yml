@@ -8,7 +8,6 @@
 - name: Look for a good moment
   pointgroup.sv_manager.restart: &restart
     root: "{{ sv_root }}"
-    binary: "{{ sv_plan.binary }}"
     ledger: "{{ sv_ledger_dir }}"
     identity_link: "{{ sv_identity_link }}"
     staked_keypair: "{{ sv_staked_identity }}"
@@ -41,10 +40,6 @@
   until: sv_restarted is failed or sv_restarted.restarted
   retries: "{{ sv_restart_wait_minutes | int * 4 }}"
   delay: 15
-  when: not ansible_check_mode
-
-- name: Run the sidecar of the bundle
-  ansible.builtin.include_tasks: sidecar.yml
   when: not ansible_check_mode
 
 - name: See the validator come back

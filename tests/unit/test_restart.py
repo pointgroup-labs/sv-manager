@@ -2,7 +2,7 @@ import pytest
 
 from solana import RpcError, moment, next_gap
 
-NODE = {"local_rpc": "local", "staked_pubkey": "Me", "idle_slots": 100, "max_delinquent": 5}
+NODE = {"local_rpc": "local", "idle_slots": 100, "max_delinquent": 5}
 
 
 @pytest.mark.parametrize(
@@ -41,21 +41,21 @@ def answers(**changes):
 
 
 def test_ready_without_leader_slots():
-    assert moment(NODE, answers())[0] is True
+    assert moment(NODE, "Me", answers())[0] is True
 
 
 def test_an_identity_outside_the_schedule_leads_nothing():
-    assert moment(NODE, answers(getLeaderSchedule=RpcError("x", code=-32022)))[0] is True
+    assert moment(NODE, "Me", answers(getLeaderSchedule=RpcError("x", code=-32022)))[0] is True
 
 
 def test_waits_for_a_gap():
-    ready, reason, seconds = moment(NODE, answers(getLeaderSchedule={"Me": [50, 129]}))
+    ready, reason, seconds = moment(NODE, "Me", answers(getLeaderSchedule={"Me": [50, 129]}))
     assert (ready, seconds) == (False, 60)
     assert "starts in 1 min" in reason
 
 
 def test_names_the_largest_gap_when_none_fits():
-    ready, reason, seconds = moment({**NODE, "idle_slots": 995}, answers())
+    ready, reason, seconds = moment({**NODE, "idle_slots": 995}, "Me", answers())
     assert (ready, seconds) == (False, 495)
     assert "largest is 990" in reason
 
@@ -71,7 +71,7 @@ def test_names_the_largest_gap_when_none_fits():
     ],
 )
 def test_a_bad_moment(changes, reason):
-    ready, text, _ = moment(NODE, answers(**changes))
+    ready, text, _ = moment(NODE, "Me", answers(**changes))
     assert not ready and reason in text
 
 
@@ -80,4 +80,4 @@ def test_a_bad_moment(changes, reason):
 )
 def test_an_unknown_schedule_is_an_error(changes):
     with pytest.raises(RpcError):
-        moment(NODE, answers(**changes))
+        moment(NODE, "Me", answers(**changes))

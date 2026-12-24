@@ -27,6 +27,21 @@
         src: "{{ sv_root }}/migrated-from.json"
       register: sv_origin_file
 
+    - name: Read which service runs
+      pointgroup.sv_manager.probe:
+        local_rpc: "http://127.0.0.1:{{ sv_rpc_port }}"
+        unit: "{{ (sv_origin_file.content | b64decode | from_json).unit }}"
+      register: sv_now
+
+    - name: Say that there is nothing to do
+      ansible.builtin.debug:
+        msg: The old service already runs.
+      when: sv_now.active
+
+    - name: Stop here
+      ansible.builtin.meta: end_host
+      when: sv_now.active
+
     - name: Read the public keys
       ansible.builtin.include_role:
         name: keys

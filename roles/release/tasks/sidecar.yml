@@ -48,15 +48,17 @@
           PATH=/home/{{ sv_user }}/.cargo/bin:/usr/local/bin:/usr/bin:/bin
           nice -n 19 ionice -c 3 {{ sv_plan.sidecar.source.build }}
         chdir: "{{ sv_build_dir }}"
-        creates: "{{ sv_build_dir }}/{{ sv_plan.sidecar.source.artifact }}"
+      changed_when: true
       become: true
       become_user: "{{ sv_user }}"
 
     - name: Install the sidecar
-      ansible.builtin.copy:
-        src: "{{ sv_build_dir }}/{{ sv_plan.sidecar.source.artifact }}"
-        dest: "{{ sv_sidecar_binary }}"
-        remote_src: true
-        owner: root
-        group: root
-        mode: "0755"
+      ansible.builtin.shell: |
+        set -euo pipefail
+        # Read as the build user: its files are not trusted by root.
+        runuser -u {{ sv_user }} -- cat {{ sv_build_dir }}/{{ sv_plan.sidecar.source.artifact }} > {{ sv_sidecar_binary }}.partial
+        chmod 0755 {{ sv_sidecar_binary }}.partial
+        mv {{ sv_sidecar_binary }}.partial {{ sv_sidecar_binary }}
+      args:
+        executable: /bin/bash
+      changed_when: true

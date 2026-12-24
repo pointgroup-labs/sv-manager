@@ -9,6 +9,8 @@ NODE = {
     "cluster_rpc": "cluster",
     "local_rpc": "local",
     "staked_pubkey": "Staked",
+    "unstaked_pubkey": "Unstaked",
+    "moved_from": "",
     "vote_account": "Vote",
     "watch_seconds": 20,
 }
@@ -47,6 +49,19 @@ def check(**changes):
 
 def test_idle_identity_is_allowed():
     check()
+
+
+def test_a_stale_gossip_entry_can_be_overruled():
+    peers = [{"pubkey": "Staked", "gossip": "2.2.2.2:8001"}]
+    check_nobody_votes({**NODE, "moved_from": "2.2.2.2:8001"}, Cluster(peers=peers), lambda _: None)
+    with pytest.raises(Refused, match="busy|voting"):
+        cluster = Cluster(peers=peers, votes=[1, 2])
+        check_nobody_votes({**NODE, "moved_from": "2.2.2.2:8001"}, cluster, lambda _: None)
+
+
+def test_the_past_of_this_host_is_no_other_node():
+    here = "3.3.3.3:8001"
+    check(peers=[{"pubkey": "Staked", "gossip": here}, {"pubkey": "Unstaked", "gossip": here}])
 
 
 @pytest.mark.parametrize(

@@ -2,4 +2,5 @@
 argument_specs:
   main:
     short_description: Install the staked identity and create an unstaked one
-    options: {}
+    options:
+      sv_replace_identity: {type: bool, default: false, description: "Allow `make deploy` to install another identity than before."}

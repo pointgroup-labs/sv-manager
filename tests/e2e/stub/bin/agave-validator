@@ -48,6 +48,7 @@ if "exit" in argv:
 
 if (ledger / "crash").exists():
     sys.exit("crashed on request")
+signal.signal(signal.SIGUSR1, lambda *_: (ledger / "reopened").write_text("yes"))
 (ledger / "pid").write_text(str(os.getpid()))
 running.write_text(pubkey(value("--identity")))
 staked = pubkey(value("--authorized-voter"))

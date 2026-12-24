@@ -22,9 +22,13 @@
 - name: Open the validator's ports
   community.general.ufw:
     rule: allow
-    port: "{{ sv_port_range | replace('-', ':') }}"
-    proto: "{{ item }}"
-  loop: [tcp, udp]
+    port: "{{ item.0 }}"
+    proto: "{{ item.1 }}"
+  loop: "{{ sv_open_ports | product(['tcp', 'udp']) }}"
+  vars:
+    sv_range: "{{ sv_port_range | split('-') | map('int') }}"
+    sv_gossip_inside: "{{ sv_range[0] <= sv_gossip_port | int < sv_range[1] }}"
+    sv_open_ports: "{{ [sv_port_range | replace('-', ':')] + ([] if sv_gossip_inside else [sv_gossip_port | string]) }}"
 
 - name: Deny other incoming traffic
   community.general.ufw:

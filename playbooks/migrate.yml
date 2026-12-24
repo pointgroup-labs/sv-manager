@@ -12,6 +12,25 @@
   roles:
     - plan
   tasks:
+    - name: Look for an earlier migration
+      ansible.builtin.stat:
+        path: "{{ sv_root }}/migrated-from.json"
+      register: sv_migrated
+
+    - name: Read which service runs
+      pointgroup.sv_manager.probe:
+        local_rpc: "http://127.0.0.1:{{ sv_rpc_port }}"
+      register: sv_now
+
+    - name: Say that there is nothing to do
+      ansible.builtin.debug:
+        msg: sv-manager already runs this validator.
+      when: &migrated sv_migrated.stat.exists and sv_now.active
+
+    - name: Stop here
+      ansible.builtin.meta: end_host
+      when: *migrated
+
     - name: Compare the running validator with the inventory
       pointgroup.sv_manager.legacy:
         argv: "{{ sv_plan.argv }}"
@@ -21,7 +40,7 @@
         sidecar_argv: "{{ sv_plan.sidecar.argv if sv_plan.sidecar is not none else [] }}"
         sidecar_processes: "{{ sv_plan.sidecar_processes }}"
         environment: "{{ dict(sv_environment.keys() | zip(sv_environment.values() | map('string') | map('hash', 'sha256'))) }}"
-        accepted: "{{ sv_migrate_accept | default([]) }}"
+        accepted: "{{ sv_migrate_accept }}"
       register: sv_legacy
 
     - name: Differences that need no decision
@@ -70,6 +89,23 @@
       ansible.builtin.meta: end_host
       when: ansible_check_mode
 
+    # Ubuntu restarts services after library updates; the packages below may be such an update.
+    - name: Create the needrestart configuration directory
+      ansible.builtin.file:
+        path: /etc/needrestart/conf.d
+        state: directory
+        mode: "0755"
+
+    - name: Keep Ubuntu from restarting the old service
+      ansible.builtin.copy:
+        content: |
+          # Written by sv-manager
+          {% for unit in [sv_legacy.unit, sv_legacy.sidecar] | select %}
+          $nrconf{override_rc}{qr(^{{ unit | regex_escape }}$)} = 0;
+          {% endfor %}
+        dest: /etc/needrestart/conf.d/sv-manager-migrated.conf
+        mode: "0644"
+
     - name: Install next to the running validator
       ansible.builtin.include_role:
         name: "{{ item }}"
@@ -80,7 +116,7 @@
       ansible.builtin.assert:
         that: sv_legacy.authorized_voters | difference([sv_staked_pubkey]) | length == 0 or '--authorized-voter' in sv_flags
         fail_msg: >-
-          {{ sv_legacy.unit }} votes with the key {{ sv_legacy.authorized_voters | join(', ') }}, but keys/{{ inventory_hostname }}/identity.json
+          {{ sv_legacy.unit }} signs votes with the key {{ sv_legacy.authorized_voters | join(', ') }}, but keys/{{ inventory_hostname }}/identity.json
           is {{ sv_staked_pubkey }}. Use the right file, or put the voter's keypair on the host and set --authorized-voter in sv_flags.
         quiet: true
 
@@ -89,8 +125,6 @@
         src: "{{ sv_staked_identity if sv_legacy.identity == sv_staked_pubkey else sv_unstaked_identity }}"
         dest: "{{ sv_identity_link }}"
         state: link
-        owner: "{{ sv_user }}"
-        group: "{{ sv_user }}"
 
     - name: Prepare the new service
       ansible.builtin.file:
@@ -120,10 +154,13 @@
         sv_target: sv-validator.service
         sv_target_boots_as: "{{ sv_staked_pubkey if sv_legacy.identity == sv_staked_pubkey else sv_unstaked_pubkey }}"
 
-    - name: Run the sidecar of the bundle
-      ansible.builtin.include_role:
-        name: run
-        tasks_from: sidecar
+    # Before the long wait below, which the operator may cancel.
+    - name: Boot unstaked from now on, as this host belongs to a failover pair
+      ansible.builtin.file:
+        src: "{{ sv_unstaked_identity }}"
+        dest: "{{ sv_identity_link }}"
+        state: link
+      when: not sv_resume_staked | bool
 
     - name: See the validator come back
       ansible.builtin.include_role:
@@ -133,15 +170,6 @@
         sv_unit: sv-validator.service
         sv_restarts: 0
         sv_way_back: "To return to {{ sv_legacy.unit }}: `make migrate-back NODE={{ inventory_hostname }}`."
-
-    - name: Boot unstaked from now on, as this host belongs to a failover pair
-      ansible.builtin.file:
-        src: "{{ sv_unstaked_identity }}"
-        dest: "{{ sv_identity_link }}"
-        state: link
-        owner: "{{ sv_user }}"
-        group: "{{ sv_user }}"
-      when: not sv_resume_staked
 
     - name: Next step
       ansible.builtin.debug:

@@ -3,7 +3,7 @@
 - name: Give a new validator time to fail
   ansible.builtin.pause:
     seconds: 20
-  when: not sv_wait_healthy
+  when: not sv_wait_healthy | bool
 
 # It ends early when the process dies. The next task explains every outcome.
 - name: Wait until the validator is back (Ctrl-C is safe)
@@ -11,7 +11,7 @@
     local_rpc: "http://127.0.0.1:{{ sv_rpc_port }}"
     unit: "{{ sv_unit }}"
   register: sv_probe
-  until: sv_probe.healthy or not sv_wait_healthy or sv_probe.restarts > sv_restarts | int
+  until: sv_probe.healthy or not sv_wait_healthy | bool or sv_probe.restarts > sv_restarts | int
   retries: 360
   delay: 10
   failed_when: false
@@ -25,6 +25,6 @@
 
 - name: Check that it caught up
   ansible.builtin.assert:
-    that: sv_probe.healthy or not sv_wait_healthy
+    that: sv_probe.healthy or not sv_wait_healthy | bool
     fail_msg: "The validator runs but is not healthy after an hour: {{ sv_probe.health }}. It keeps trying, watch `make status`."
     quiet: true

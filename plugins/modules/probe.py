@@ -12,9 +12,10 @@ author: Point Group Labs (@pointgroup-labs)
 
 try:
     from ansible.module_utils.basic import AnsibleModule
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.service import as_running, process_of
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.solana import RpcError, rpc
-except ImportError:  # unit tests import the file directly
-    from solana import RpcError, rpc
+except ImportError:  # ansible-doc and linters read the file outside of Ansible
+    pass
 
 
 def main():
@@ -31,7 +32,7 @@ def main():
         return module.run_command(command, check_rc=True)[1].strip()
 
     try:
-        health = rpc(module.params["local_rpc"], "getHealth")
+        health = rpc(as_running(module.params, process_of(module.params["unit"]))["local_rpc"], "getHealth")
     except RpcError as error:
         health = str(error)
     module.exit_json(
