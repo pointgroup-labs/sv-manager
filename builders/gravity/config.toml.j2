@@ -1,5 +1,6 @@
 instance_id = "{{ inventory_hostname }}"
-identity_path = "{{ sv_identity_link }}"
+# The connector contacts nobody until the validator itself runs this identity.
+identity_path = "{{ sv_staked_identity }}"
 expected_identity = "{{ sv_staked_pubkey }}"
 relay_addrs = {{ sv_plan.params.relay_addrs | to_json }}
 connector_core = {{ sv_plan.params.connector_core }}
@@ -14,3 +15,6 @@ metrics_addr = "127.0.0.1:9093"
 block_engine_proxy_addr = "127.0.0.1:11226"
 shred_receivers = []
 shred_retransmit_receivers = []
+
+[logging.stdout]
+enable_ansi = false
