@@ -57,6 +57,14 @@ A validator without a leader schedule to respect (unstaked, stopped or crash-loo
 once. The module refuses when a restart would change who votes: a running unstaked validator that
 would boot staked, or a stopped staked one whose vote account is still moving.
 
+## Migration
+
+`make migrate` hands the validator over from another systemd unit. The source is blocked with a
+drop-in before it exits (`AssertPathExists` that never holds, and `Restart=no`), so neither a
+crash nor a reboot can bring back a second validator. The target starts only after no process of
+the source is left. `make migrate-back` is the same step in the other direction. `make deploy`
+refuses a host where another validator runs or would start at boot.
+
 ## Identity
 
 `make deploy` starts a validator only once, the first time. That start uses an unstaked identity created on the host. `make activate` switches to the

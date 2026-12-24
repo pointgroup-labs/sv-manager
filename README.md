@@ -41,6 +41,8 @@ make activate          # waits until the validator has caught up
 
 Git ignores `inventory/` and `keys/`.
 
+Already running a validator? [Take it over](docs/migrating.md) with `make migrate`.
+
 ## Commands
 
 | Command | What it does |
@@ -49,6 +51,8 @@ Git ignores `inventory/` and `keys/`.
 | `make activate` | Waits until the validator has caught up, then starts voting if no other node votes with this identity |
 | `make restart` | Waits for a gap between leader slots, applies what is staged and checks that the validator is back |
 | `make status` | Shows service, identity, sync, votes and TPU |
+| `make migrate` | Takes over a validator that another tool installed |
+| `make migrate-back` | Returns to the service that ran before |
 | `make builder-stop` | Stops the block builder's sidecar, keeps the validator |
 
 `NODE=name` picks a host and is required when the inventory has several; `NODE=all` takes them
@@ -85,6 +89,7 @@ not know. All variables are listed in [`roles/*/meta/argument_specs.yml`](roles)
 
 ## More
 
+- [Take over an existing validator](docs/migrating.md)
 - [Keep your fleet in a private repository](docs/private-repository.md)
 - [Add a client or a block builder](docs/adding-a-builder.md)
 - [How it works](docs/design.md)

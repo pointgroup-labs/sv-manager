@@ -1,0 +1,42 @@
+# Take over an existing validator
+
+`make migrate` moves a running Agave-based validator to sv-manager on the same server. It works
+for sv-manager v1 and for a validator set up by hand, as long as systemd runs it. The ledger,
+accounts and snapshots stay where they are, so nothing is downloaded again and the vote history
+is kept.
+
+1. Add the host to the inventory and put its staked identity at `keys/<host>/identity.json`.
+2. Compare, which changes nothing:
+
+   ```shell
+   make migrate NODE=my-validator DRYRUN=1
+   ```
+
+   The command reads the running process, not your old inventory. It prints every setting that
+   would change or disappear, with the inventory lines that keep it. To change or drop a flag on
+   purpose, list it in `sv_migrate_accept`.
+3. Repeat step 2 until it passes, then switch:
+
+   ```shell
+   make migrate NODE=my-validator
+   ```
+
+sv-manager installs next to the running validator, waits for a gap between leader slots, blocks
+the old service, asks the old validator to exit and starts the new one with the same identity.
+If systemd cannot start the new service, the old one starts again.
+
+## Go back
+
+```shell
+make migrate-back NODE=my-validator
+```
+
+This works also when the new validator keeps crashing. The old service and its files are never
+deleted. Going back to an older client version can fail if that version cannot read the ledger.
+
+## Limits
+
+- Not yet supported: Firedancer, and validators with BAM, Harmonic or Rakurai.
+- Move one release at a time: migrate with the client version you run, then upgrade.
+- Settings of the old systemd unit, such as `Environment` or `CPUAffinity`, are reported, not copied.
+- Other services and scripts that name the old service keep pointing at it. Check them first.
