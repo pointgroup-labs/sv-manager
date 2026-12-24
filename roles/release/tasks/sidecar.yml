@@ -1,0 +1,60 @@
+---
+- name: Name the sidecar release
+  ansible.builtin.set_fact:
+    sv_sidecar_binary: "{{ sv_root }}/releases/builder-{{ sv_plan.builder }}-{{ sv_plan.sidecar.source.commit[:12] }}"
+
+- name: Look for the sidecar
+  ansible.builtin.stat:
+    path: "{{ sv_sidecar_binary }}"
+  register: sv_sidecar
+
+- name: "Build the sidecar of {{ sv_plan.builder }}"
+  when: not sv_sidecar.stat.exists
+  vars:
+    sv_build_dir: "/home/{{ sv_user }}/.cache/sv-manager/{{ sv_plan.builder }}"
+  block:
+    - name: Install the Rust build packages
+      ansible.builtin.apt:
+        name: "{{ sv_rust_packages }}"
+      when: sv_plan.sidecar.source.build is search('cargo')
+
+    # The proxy installs the toolchain that the source tree pins.
+    - name: Install rustup
+      ansible.builtin.shell: |
+        set -euo pipefail
+        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path
+      args:
+        executable: /bin/bash
+        creates: "/home/{{ sv_user }}/.cargo/bin/rustup"
+      become: true
+      become_user: "{{ sv_user }}"
+      when: sv_plan.sidecar.source.build is search('cargo')
+
+    - name: Fetch the pinned source
+      ansible.builtin.git:
+        repo: "{{ sv_plan.sidecar.source.git }}"
+        version: "{{ sv_plan.sidecar.source.commit }}"
+        dest: "{{ sv_build_dir }}"
+        force: true
+      become: true
+      become_user: "{{ sv_user }}"
+
+    # Idle priority: a validator may be running on this host.
+    - name: Compile
+      ansible.builtin.command:
+        cmd: "nice -n 19 ionice -c 3 {{ sv_plan.sidecar.source.build }}"
+        chdir: "{{ sv_build_dir }}"
+        creates: "{{ sv_build_dir }}/{{ sv_plan.sidecar.source.artifact }}"
+      become: true
+      become_user: "{{ sv_user }}"
+      environment:
+        PATH: "/home/{{ sv_user }}/.cargo/bin:/usr/local/bin:/usr/bin:/bin"
+
+    - name: Install the sidecar
+      ansible.builtin.copy:
+        src: "{{ sv_build_dir }}/{{ sv_plan.sidecar.source.artifact }}"
+        dest: "{{ sv_sidecar_binary }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0755"

@@ -1,0 +1,44 @@
+---
+- name: Render the launch files
+  ansible.builtin.set_fact:
+    sv_files: "{{ sv_validator_files | combine(sv_sidecar_files if sv_plan.sidecar is not none else {}) }}"
+  vars:
+    sv_own_tpu:
+      tpu: "{{ sv_tpu.address if sv_tpu.mode == 'custom' else '@OWN_TPU@' }}"
+      forwards: "{{ sv_tpu.forwards_address if sv_tpu.mode == 'custom' else '@OWN_TPU_FORWARDS@' }}"
+    sv_validator_files:
+      start.sh: "{{ lookup('ansible.builtin.template', 'start.sh.j2') }}"
+      sv-validator.service: "{{ lookup('ansible.builtin.template', 'sv-validator.service.j2') }}"
+    sv_sidecar_files:
+      builder.conf: "{{ lookup('ansible.builtin.template', sv_plan.builder_dir ~ '/' ~ sv_plan.sidecar.config) }}"
+      builder-config: "{{ lookup('ansible.builtin.template', 'builder-config.py.j2') }}"
+      sv-builder.service: "{{ lookup('ansible.builtin.template', 'sv-builder.service.j2') }}"
+
+- name: Name the bundle after its content
+  ansible.builtin.set_fact:
+    sv_bundle_id: "{{ (sv_files | to_json(sort_keys=true) | hash('sha256'))[:12] }}"
+
+- name: Create the bundle
+  ansible.builtin.file:
+    path: "{{ sv_root }}/bundles/{{ sv_bundle_id }}"
+    state: directory
+    group: "{{ sv_user }}"
+    mode: "0750"
+
+- name: Write the launch files
+  ansible.builtin.copy:
+    content: "{{ item.value }}"
+    dest: "{{ sv_root }}/bundles/{{ sv_bundle_id }}/{{ item.key }}"
+    group: "{{ sv_user }}"
+    mode: "{{ '0750' if item.value.startswith('#!') else '0640' }}"
+  loop: "{{ sv_files | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+# Nothing that runs reads `staged`, so a crash still restarts the current bundle.
+- name: Stage the bundle
+  ansible.builtin.file:
+    src: "bundles/{{ sv_bundle_id }}"
+    dest: "{{ sv_root }}/staged"
+    state: link
+    force: "{{ ansible_check_mode }}"

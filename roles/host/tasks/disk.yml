@@ -1,0 +1,51 @@
+---
+- name: "Read the partitions and mounts of {{ sv_disk.device }}"
+  ansible.builtin.command: "lsblk --json --output PATH,MOUNTPOINTS {{ sv_disk.device | quote }}"
+  register: sv_lsblk
+  changed_when: false
+  check_mode: false
+
+# lsblk takes the file system type from udev, so it can call a full disk empty. wipefs reads the disk.
+- name: "Read the signatures on {{ sv_disk.device }}"
+  ansible.builtin.command: "wipefs --json {{ sv_disk.device | quote }}"
+  register: sv_wipefs
+  changed_when: false
+  check_mode: false
+
+- name: "Refuse to format a disk that holds data: {{ sv_disk.device }}"
+  ansible.builtin.assert:
+    that:
+      - sv_found.children is not defined
+      - sv_mounts | difference([sv_disk.path]) | length == 0
+      - sv_types == [] or (sv_types == ['xfs'] and sv_mounts | length > 0)
+    fail_msg: >-
+      {{ sv_disk.device }} is not empty: signatures {{ sv_types }}, mounted at {{ sv_mounts }},
+      partitions {{ sv_found.children | default([]) | map(attribute='path') | list }}.
+      sv-manager never formats a disk that holds data. If you do not need it, run
+      `wipefs --all {{ sv_disk.device }}` on the host yourself, or mount it at {{ sv_disk.path }}.
+    quiet: true
+  vars:
+    sv_found: "{{ (sv_lsblk.stdout | from_json).blockdevices[0] }}"
+    sv_mounts: "{{ sv_found.mountpoints | select | list }}"
+    sv_types: "{{ (sv_wipefs.stdout | from_json).signatures | map(attribute='type') | list }}"
+
+- name: "Format {{ sv_disk.device }}"
+  community.general.filesystem:
+    dev: "{{ sv_disk.device }}"
+    fstype: xfs
+
+- name: "Read the file system id of {{ sv_disk.device }}"
+  ansible.builtin.command: "blkid --output value --match-tag UUID {{ sv_disk.device | quote }}"
+  register: sv_disk_uuid
+  changed_when: false
+  check_mode: false
+  failed_when: sv_disk_uuid.rc != 0 and not ansible_check_mode
+
+- name: "Mount {{ sv_disk.path }}"
+  ansible.posix.mount:
+    src: "UUID={{ sv_disk_uuid.stdout }}"
+    path: "{{ sv_disk.path }}"
+    fstype: xfs
+    opts: noatime,nofail
+    state: mounted
+  when: sv_disk_uuid.stdout | length > 0

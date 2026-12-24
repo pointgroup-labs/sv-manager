@@ -1,0 +1,64 @@
+---
+- name: Install packages
+  ansible.builtin.apt:
+    name: [bzip2, ca-certificates, chrony, curl, git, logrotate, ufw, util-linux, xfsprogs]
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Create the validator user
+  ansible.builtin.user:
+    name: "{{ sv_user }}"
+    shell: /bin/bash
+    create_home: true
+
+- name: Mount the data disks
+  ansible.builtin.include_tasks: disk.yml
+  loop: "{{ sv_disks }}"
+  loop_control:
+    loop_var: sv_disk
+    label: "{{ sv_disk.device }} -> {{ sv_disk.path }}"
+
+- name: Create data directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ sv_user }}"
+    group: "{{ sv_user }}"
+    mode: "0750"
+  loop: "{{ [sv_data_dir, sv_ledger_dir, sv_accounts_dir, sv_snapshots_dir, sv_log_dir] | unique }}"
+
+- name: Apply kernel settings
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/60-sv-manager.conf
+  loop: "{{ sv_kernel_settings | dict2items }}"
+  when: sv_sysctl
+  vars:
+    sv_kernel_settings:
+      net.core.rmem_max: "134217728"
+      net.core.wmem_max: "134217728"
+      vm.max_map_count: "1000000"
+      fs.nr_open: "1000000"
+
+- name: Rotate the validator log
+  ansible.builtin.copy:
+    dest: /etc/logrotate.d/sv-manager
+    mode: "0644"
+    # The validator reopens its log on SIGUSR1.
+    content: |
+      {{ sv_log_dir }}/validator.log {
+        su {{ sv_user }} {{ sv_user }}
+        daily
+        rotate 7
+        missingok
+        compress
+        delaycompress
+        postrotate
+          systemctl kill --signal=USR1 --kill-whom=main sv-validator.service || true
+        endscript
+      }
+
+- name: Configure the firewall
+  ansible.builtin.include_tasks: firewall.yml
+  when: sv_firewall

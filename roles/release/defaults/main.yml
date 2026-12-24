@@ -1,0 +1,2 @@
+---
+sv_rust_packages: [build-essential, clang, cmake, libssl-dev, libudev-dev, pkg-config, protobuf-compiler]

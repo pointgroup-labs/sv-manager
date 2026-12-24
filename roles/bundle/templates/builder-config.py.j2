@@ -1,0 +1,37 @@
+#!/usr/bin/python3
+"""Write the sidecar's configuration, with the TPU addresses this validator bound itself."""
+
+import json
+import os
+import sys
+import urllib.request
+
+RPC = "http://127.0.0.1:{{ sv_rpc_port }}"
+
+
+def call(method):
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method}).encode()
+    request = urllib.request.Request(RPC, body, {"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=5) as response:
+        return json.load(response)["result"]
+
+
+def own_tpu():
+    identity = call("getIdentity")["identity"]
+    node = next(peer for peer in call("getClusterNodes") if peer["pubkey"] == identity)
+    host = node["gossip"].rpartition(":")[0]
+    addresses = node["tpuQuic"], node["tpuForwardsQuic"]
+    # A sidecar that died without cleaning up leaves its builder's address advertised.
+    if any(not address or address.rpartition(":")[0] != host for address in addresses):
+        sys.exit(f"validator at {host} advertises a foreign TPU {addresses}; restart it to reset")
+    return addresses
+
+
+source, target = sys.argv[1:]
+with open(source) as file:
+    text = file.read()
+if "@OWN_TPU" in text:
+    tpu, forwards = own_tpu()
+    text = text.replace("@OWN_TPU_FORWARDS@", forwards).replace("@OWN_TPU@", tpu)
+with open(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
+    file.write(text)

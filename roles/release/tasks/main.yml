@@ -1,0 +1,80 @@
+---
+- name: Create the release directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: ["{{ sv_root }}", "{{ sv_root }}/releases", "{{ sv_root }}/bundles"]
+
+- name: Look for the release
+  ansible.builtin.stat:
+    path: "{{ sv_release_dir }}"
+  register: sv_release
+
+- name: Install the release
+  when: not sv_release.stat.exists
+  block:
+    - name: Create a download directory
+      ansible.builtin.tempfile:
+        path: "{{ sv_root }}/releases"
+        prefix: .partial-
+        state: directory
+      register: sv_partial
+
+    - name: Download and verify the archive
+      ansible.builtin.get_url:
+        url: "{{ sv_plan.release.url }}"
+        checksum: "sha256:{{ sv_plan.release.sha256 }}"
+        dest: "{{ sv_partial.path }}/archive"
+        mode: "0644"
+        timeout: 60
+      register: sv_download
+      until: sv_download is succeeded
+      retries: 3
+      delay: 5
+
+    - name: Create the unpack directory
+      ansible.builtin.file:
+        path: "{{ sv_partial.path }}/tree"
+        state: directory
+        mode: "0755"
+
+    - name: Unpack the archive
+      ansible.builtin.unarchive:
+        src: "{{ sv_partial.path }}/archive"
+        dest: "{{ sv_partial.path }}/tree"
+        remote_src: true
+        owner: root
+        group: root
+        extra_opts: [--strip-components=1]
+
+    # A rename, so an interrupted install never leaves half a release behind.
+    - name: Put the release in place
+      ansible.builtin.command:
+        cmd: "mv {{ sv_partial.path }}/tree {{ sv_release_dir }}"
+        creates: "{{ sv_release_dir }}"
+  always:
+    - name: Remove the download directory
+      ansible.builtin.file:
+        path: "{{ sv_partial.path }}"
+        state: absent
+      when: sv_partial.path is defined
+
+- name: Read the flags this version accepts
+  ansible.builtin.command: "{{ sv_release_dir }}/bin/{{ sv_plan.binary }} --help"
+  register: sv_help
+  changed_when: false
+  check_mode: false
+
+- name: Check that this version knows every flag
+  ansible.builtin.assert:
+    that: sv_unknown_flags | length == 0
+    fail_msg: "{{ sv_plan.client }} {{ sv_plan.version }} does not accept {{ sv_unknown_flags | join(', ') }}."
+    quiet: true
+  vars:
+    sv_known_flags: "{{ sv_help.stdout | regex_findall('--[a-z0-9][a-z0-9-]*') | unique }}"
+    sv_unknown_flags: "{{ sv_plan.argv | select('match', '^--[a-z]') | unique | difference(sv_known_flags) }}"
+
+- name: Build the sidecar
+  ansible.builtin.include_tasks: sidecar.yml
+  when: sv_plan.sidecar is not none

@@ -1,0 +1,29 @@
+# Written by sv-manager
+{% set sidecar = sv_plan.sidecar %}
+{% set config = '/run/sv-builder/config' %}
+{% set words = {'{binary}': sv_sidecar_binary, '{config}': config} %}
+[Unit]
+Description=Block builder sidecar ({{ sv_plan.builder }})
+After=sv-validator.service
+StartLimitIntervalSec=0
+
+[Service]
+User={{ sv_user }}
+RuntimeDirectory=sv-builder
+RuntimeDirectoryMode=0700
+# ExecStopPost still needs the configuration.
+RuntimeDirectoryPreserve=yes
+ExecStartPre={{ sv_root }}/current/builder-config {{ sv_root }}/current/builder.conf {{ config }}
+ExecStart={{ sidecar.start | replace('{binary}', words['{binary}']) | replace('{config}', words['{config}']) }}
+{% if sidecar.stop_post is defined %}
+# Runs after a crash too.
+ExecStopPost={{ sidecar.stop_post | replace('{binary}', words['{binary}']) | replace('{config}', words['{config}']) }}
+{% endif %}
+Restart=always
+RestartSec=2
+LimitNOFILE=1000000
+AmbientCapabilities={{ sidecar.capabilities | default([]) | join(' ') }}
+CapabilityBoundingSet={{ sidecar.capabilities | default([]) | join(' ') }}
+
+[Install]
+WantedBy=multi-user.target

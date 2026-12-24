@@ -1,0 +1,57 @@
+---
+- name: Create the configuration directory
+  ansible.builtin.file:
+    path: "{{ sv_keys_dir | dirname }}"
+    state: directory
+    mode: "0755"
+
+- name: Create the key directory
+  ansible.builtin.file:
+    path: "{{ sv_keys_dir }}"
+    state: directory
+    owner: "{{ sv_user }}"
+    group: "{{ sv_user }}"
+    mode: "0700"
+
+- name: Install the staked identity
+  ansible.builtin.copy:
+    src: "{{ sv_local_keys_dir }}/identity.json"
+    dest: "{{ sv_staked_identity }}"
+    owner: "{{ sv_user }}"
+    group: "{{ sv_user }}"
+    mode: "0600"
+  no_log: true
+
+- name: Create the unstaked identity
+  ansible.builtin.command:
+    cmd: "{{ sv_release_dir }}/bin/solana-keygen new --silent --no-bip39-passphrase --outfile {{ sv_unstaked_identity }}"
+    creates: "{{ sv_unstaked_identity }}"
+  become: true
+  become_user: "{{ sv_user }}"
+
+- name: Read the public keys
+  ansible.builtin.command: "{{ sv_release_dir }}/bin/solana-keygen pubkey {{ item }}"
+  loop: ["{{ sv_staked_identity }}", "{{ sv_unstaked_identity }}"]
+  register: sv_pubkeys
+  changed_when: false
+  check_mode: false
+
+- name: Keep the public keys
+  ansible.builtin.set_fact:
+    sv_staked_pubkey: "{{ sv_pubkeys.results[0].stdout }}"
+    sv_unstaked_pubkey: "{{ sv_pubkeys.results[1].stdout }}"
+
+- name: Look for the identity link
+  ansible.builtin.stat:
+    path: "{{ sv_identity_link }}"
+  register: sv_link
+
+# Only `activate` moves this link afterwards.
+- name: Start with the unstaked identity
+  ansible.builtin.file:
+    src: "{{ sv_unstaked_identity }}"
+    dest: "{{ sv_identity_link }}"
+    state: link
+    owner: "{{ sv_user }}"
+    group: "{{ sv_user }}"
+  when: not sv_link.stat.exists

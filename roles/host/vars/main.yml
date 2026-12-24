@@ -1,0 +1,5 @@
+---
+# X11 forwarding makes sshd listen on loopback too; those ports stay closed.
+sv_ssh_ports: >-
+  {{ sv_listeners.stdout
+     | regex_findall('(?m)^LISTEN\s+\d+\s+\d+\s+(?!127\.|\[::1\])\S+:(\d+)\s.*"sshd"') | unique }}

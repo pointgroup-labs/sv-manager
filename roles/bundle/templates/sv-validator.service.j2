@@ -1,0 +1,20 @@
+# Written by sv-manager
+[Unit]
+Description=Solana validator ({{ sv_plan.client }} {{ sv_plan.version }}, {{ sv_plan.builder }}, {{ sv_cluster }})
+Wants=network-online.target
+After=network-online.target
+# Never write the ledger to the root disk because a data disk is missing.
+RequiresMountsFor={{ [sv_ledger_dir, sv_accounts_dir, sv_snapshots_dir] | unique | join(' ') }}
+StartLimitIntervalSec=0
+
+[Service]
+User={{ sv_user }}
+ExecStart={{ sv_root }}/current/start.sh
+Restart=always
+RestartSec=1
+LimitNOFILE=1000000
+LimitMEMLOCK=2000000000
+LogRateLimitIntervalSec=0
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,15 @@
+---
+argument_specs:
+  main:
+    short_description: Prepare the operating system
+    options:
+      sv_disks:
+        type: list
+        elements: dict
+        default: []
+        description: Empty disks to format as XFS and mount. A disk that holds anything else is refused.
+        options:
+          device: {type: path, required: true, description: "Device, preferably /dev/disk/by-id/..."}
+          path: {type: path, required: true, description: "Mount point."}
+      sv_firewall: {type: bool, default: true, description: "Deny incoming traffic except SSH and the validator's ports."}
+      sv_sysctl: {type: bool, default: true, description: "Apply the kernel settings a validator needs."}

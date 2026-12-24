@@ -1,0 +1,6 @@
+---
+argument_specs:
+  main:
+    short_description: Install the client, and the builder's sidecar, next to earlier versions
+    options:
+      sv_rust_packages: {type: list, elements: str, description: "Packages needed to compile a Rust sidecar."}

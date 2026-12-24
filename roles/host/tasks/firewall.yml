@@ -1,0 +1,33 @@
+---
+# Ask the host: ansible_port misses a port set in ~/.ssh/config or changed by NAT.
+- name: Find the ports sshd listens on
+  ansible.builtin.command: ss --no-header --listening --tcp --numeric --processes
+  register: sv_listeners
+  changed_when: false
+  check_mode: false
+
+- name: Refuse to enable a firewall that would cut SSH
+  ansible.builtin.assert:
+    that: sv_ssh_ports | length > 0
+    fail_msg: "No listening sshd found. Set `sv_firewall: false` and manage the firewall yourself."
+    quiet: true
+
+- name: Keep SSH open
+  community.general.ufw:
+    rule: allow
+    port: "{{ item }}"
+    proto: tcp
+  loop: "{{ sv_ssh_ports }}"
+
+- name: Open the validator's ports
+  community.general.ufw:
+    rule: allow
+    port: "{{ sv_port_range | replace('-', ':') }}"
+    proto: "{{ item }}"
+  loop: [tcp, udp]
+
+- name: Deny other incoming traffic
+  community.general.ufw:
+    state: enabled
+    direction: incoming
+    default: deny

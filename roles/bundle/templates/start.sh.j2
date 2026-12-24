@@ -1,0 +1,4 @@
+#!/bin/bash
+# Written by sv-manager. Change the inventory and run `make setup` instead.
+exec {{ sv_release_dir }}/bin/{{ sv_plan.binary }}{% for word in sv_plan.argv %}{{ ' \\\n  ' if word.startswith('--') else ' ' }}{{ word | quote }}{% endfor %}
+
