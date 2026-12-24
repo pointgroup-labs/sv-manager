@@ -1,5 +1,5 @@
 #!/bin/bash
-# One scenario against a systemd container with a stub validator: lifecycle, sidecar or host.
+# One scenario against a systemd container with a stub validator: lifecycle, restart, sidecar or host.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 scenario=$1
@@ -36,6 +36,12 @@ cat > sidecar.sh <<'S'
 cp "$2" /mnt/solana/ledger/sidecar-config; exec sleep infinity
 S
 chmod +x sidecar.sh && git add . && git -c user.name=t -c user.email=t@t commit -qm x && git tag v1
+# The cluster's own RPC, which outlives the validator. Its name differs, so preflight ignores it.
+mkdir /srv/cluster && cd /srv/cluster && tar -xzf /srv/v1.tar.gz --strip-components 2 release/bin
+mv agave-validator cluster-rpc
+echo '{"pubkey": "SomeoneElse"}' > other.json && echo '{"pubkey": "StakedPubkey"}' > staked.json
+systemd-run --quiet --unit cluster-rpc /srv/cluster/cluster-rpc --ledger /srv/cluster --identity /srv/cluster/other.json \
+  --authorized-voter /srv/cluster/staked.json --vote-account VoteAccount --rpc-port 8900
 chmod -R a+rX /srv && git config --system --add safe.directory '*'
 IN
 
@@ -54,13 +60,12 @@ all:
       sv_allow_untested: true
       sv_client_url: "file:///srv/v{{ stub | default(1) }}.tar.gz"
       sv_client_sha256: "{{ {1: '$(sha "$work/v1.tar.gz")', 2: '$(sha "$work/v2.tar.gz")'}[stub | default(1) | int] }}"
-      sv_cluster_rpc: http://127.0.0.1:8899
+      sv_cluster_rpc: http://127.0.0.1:8900
       sv_builder_paths: ["$PWD/builders", "$PWD/tests/e2e/builders"]
       sv_firewall: false
       sv_sysctl: false
       sv_min_cores: 1
       sv_min_memory_gb: 1
-      sv_start_retries: 3
 Y
 sv() { make -s "$1" INVENTORY="$work/inventory/testnet.yml" ARGS="${2:-}" "${@:3}" > "$work/out" 2>&1; }
 on() { docker exec "$name" "$@"; }
@@ -69,6 +74,7 @@ fail() { echo "FAIL $scenario: $1"; tail -40 "$work/out"; exit 1; }
 expect() { [ "$2" = "$3" ] || fail "$1: expected '$3', got '$2'"; step "$1"; }
 identity() { on cat /mnt/solana/ledger/running-identity; }
 
+main_pid() { on systemctl show -P MainPID sv-validator; }
 running_version() {
   local binary
   binary=$(on bash -c 'tr "\0" "\n" < /proc/$(systemctl show -P MainPID sv-validator)/cmdline | grep bin/agave')
@@ -76,33 +82,28 @@ running_version() {
 }
 
 lifecycle() {
-sv setup "-e sv_cluster=mainnet" && fail "mainnet without CONFIRM"
+sv deploy "-e sv_cluster=mainnet" && fail "mainnet without CONFIRM"
 grep -q 'CONFIRM=yes' "$work/out" || fail "mainnet refusal names CONFIRM"
 step "mainnet needs CONFIRM=yes"
+sv activate "-i spare," && fail "several hosts without NODE"
+grep -q 'NODE=all' "$work/out" || fail "refusal names NODE"
+step "several hosts need NODE"
 echo '{"sv_flags": {"--no-such-flag": 1}}' > "$work/flags.json"
-sv setup "-e @$work/flags.json" && fail "unknown flag accepted"
+sv deploy "-e @$work/flags.json" && fail "unknown flag accepted"
 grep -q 'does not accept --no-such-flag' "$work/out" || fail "unknown flag is named"
 step "a flag this version lacks is refused"
 
-sv setup || fail setup
-step setup
-sv setup || fail "second setup"
-grep -Eq 'changed=0 ' "$work/out" || fail "second setup changed something"
-step "second setup changes nothing"
+sv deploy || fail deploy
+expect "deploy starts a new validator unstaked" "$(identity)" UnstakedPubkey
+sv deploy || fail "second deploy"
+grep -Eq 'changed=0 ' "$work/out" || fail "second deploy changed something"
+step "second deploy changes nothing"
 
-sv start || fail start
-expect "starts unstaked" "$(identity)" UnstakedPubkey
-sv start || fail "second start"
-grep -Eq 'changed=0 ' "$work/out" || fail "second start changed something"
-step "second start changes nothing"
-
-pid=$(on systemctl show -P MainPID sv-validator)
-sv setup "-e stub=2" || fail "setup of a new version"
-expect "setup leaves the validator running" "$(on systemctl show -P MainPID sv-validator)" "$pid"
+pid=$(main_pid)
+sv deploy "-e stub=2" || fail "deploy of a new version"
+expect "deploy leaves the validator running" "$(main_pid)" "$pid"
 on kill -9 "$pid"; sleep 3
 expect "a crash restarts the old version" "$(running_version)" 1
-sv start "-e stub=2" && fail "start swapped a running validator"
-step "start refuses to swap a running validator"
 
 on touch /tmp/votes-elsewhere
 sv activate && fail "activated while voting elsewhere"
@@ -110,23 +111,58 @@ grep -q 'voting on another node' "$work/out" || fail "refusal names the reason"
 expect "a voting identity is not activated" "$(identity)" UnstakedPubkey
 on rm /tmp/votes-elsewhere
 sv activate || fail activate
-expect "activate" "$(identity)" StakedPubkey
+expect activate "$(identity)" StakedPubkey
 on systemctl kill -s KILL sv-validator; sleep 3
 expect "a crash keeps the staked identity" "$(identity)" StakedPubkey
 sv status || fail status
 grep -q 'StakedPubkey (staked)' "$work/out" || fail "status shows the role"
+grep -q 'apply it with `make restart`' "$work/out" || fail "status shows the staged version"
 step status
+}
 
+# A voting validator with version 2 staged.
+restart() {
+sv deploy || fail deploy
+sv activate || fail activate
+sv deploy "-e stub=2" || fail "deploy of a new version"
+pid=$(main_pid)
+
+on bash -c 'echo "[100, 100000]" > /tmp/leader-slots'
+sv restart "-e stub=2 -e sv_restart_wait_minutes=0" && fail "restarted before a leader slot"
+grep -q 'leader slot starts in' "$work/out" || fail "refusal names the next gap"
+expect "a restart waits for a leader gap" "$(main_pid) $(running_version)" "$pid 1"
+on readlink /opt/sv-manager/current > "$work/before"
+
+sv restart "-e stub=2" & waiting=$!
+sleep 25
+expect "waiting does not switch the version" "$(on readlink /opt/sv-manager/current) $(main_pid)" "$(cat "$work/before") $pid"
+on rm /tmp/leader-slots
+wait "$waiting" || fail "restart after the wait"
+expect "and restarts when the gap comes" "$(running_version) $(identity)" "2 StakedPubkey"
+expect "through the validator's own exit" "$(on cat /mnt/solana/ledger/exits)" exit
 
 on systemctl stop sv-validator
-sv start "-e stub=2" || fail "start of the staged version"
-expect "a stopped validator takes the staged version" "$(running_version)" 2
+sv restart "-e stub=2" || fail "restart of a stopped validator"
+expect "a stopped validator is started" "$(identity)" StakedPubkey
+
+on ln -sfn /etc/sv-manager/keys/staked.json /etc/sv-manager/keys/identity.json
+on bash -c 'printf UnstakedPubkey > /mnt/solana/ledger/running-identity'
+pid=$(main_pid)
+sv restart "-e stub=2" && fail "a restart would have started voting"
+grep -q 'would make it vote' "$work/out" || fail "refusal explains the identity"
+expect "a restart never starts voting by surprise" "$(main_pid)" "$pid"
+on bash -c 'printf StakedPubkey > /mnt/solana/ledger/running-identity'
+
+on touch /mnt/solana/ledger/crash
+sv restart "-e stub=2" && fail "a crash loop was called a success"
+grep -q 'keeps crashing' "$work/out" || fail "crash loop is named"
+step "a crash loop is reported"
+on rm /mnt/solana/ledger/crash; sleep 3
 }
 
 sidecar() {
 printf 'sv_builder: stub-sidecar\n' > "$work/builder.yml"
-sv setup "-e @$work/builder.yml" || fail setup
-sv start "-e @$work/builder.yml" || fail start
+sv deploy "-e @$work/builder.yml" || fail deploy
 sleep 2
 expect "sidecar gets the validator's own TPU" "$(on cat /mnt/solana/ledger/sidecar-config)" "tpu = 10.0.0.1:8009 10.0.0.1:8010"
 on systemctl kill -s KILL sv-builder; sleep 4
@@ -143,18 +179,18 @@ empty=$(on losetup --find --show /srv/empty.img)
 data=$(on losetup --find --show /srv/data.img)
 on mkfs.ext4 -q "$data"
 echo "{\"sv_disks\": [{\"device\": \"$data\", \"path\": \"/mnt/solana\"}]}" > "$work/disks.json"
-sv setup "-e @$work/disks.json" && fail "a disk with data was accepted"
+sv deploy "-e @$work/disks.json" && fail "a disk with data was accepted"
 grep -q 'never formats a disk that holds data' "$work/out" || fail "refusal explains itself"
 expect "a disk with data is left alone" "$(on blkid -o value -s TYPE "$data")" ext4
 echo "{\"sv_disks\": [{\"device\": \"$empty\", \"path\": \"/mnt/solana\"}]}" > "$work/disks.json"
-sv setup "-e @$work/disks.json" || fail "setup with an empty disk"
+sv deploy "-e @$work/disks.json" || fail "deploy with an empty disk"
 expect "an empty disk is formatted and mounted" "$(on findmnt -no SOURCE,FSTYPE /mnt/solana)" "$empty xfs"
-sv setup "-e @$work/disks.json" || fail "second setup"
-grep -Eq 'changed=0 ' "$work/out" || fail "second setup changed something"
+sv deploy "-e @$work/disks.json" || fail "second deploy"
+grep -Eq 'changed=0 ' "$work/out" || fail "second deploy changed something"
 step "a mounted disk is not touched again"
 
 on bash -c 'apt-get install -qq openssh-server; mkdir -p /run/sshd; systemctl disable --now ssh.socket ssh.service; /usr/sbin/sshd -p 2222' >/dev/null 2>&1
-sv setup "-e @$work/disks.json -e {\\\"sv_firewall\\\":true}" || fail "setup with the firewall"
+sv deploy "-e @$work/disks.json -e {\\\"sv_firewall\\\":true}" || fail "deploy with the firewall"
 expect "the firewall opens the real SSH port and the validator's ports" \
   "$(on ufw show added | grep -o 'allow .*' | sort | tr '\n' ';')" \
   "allow 2222/tcp;allow 8000:8030/tcp;allow 8000:8030/udp;"

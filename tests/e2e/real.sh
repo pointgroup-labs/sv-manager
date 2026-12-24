@@ -38,13 +38,25 @@ printf 'sv_builder: %s\nsv_builder_options: %s\n' "$builder" "$options" > "$work
 # CI keeps the sidecar's slow build between runs.
 sudo mkdir -p /opt/sv-manager/releases .sidecar-cache
 sudo find .sidecar-cache -type f -exec cp -p {} /opt/sv-manager/releases/ \;
-sv setup "-e @$work/builder.yml"
+log=/var/log/sv-manager/validator.log
+show() { sudo tail -20 $log; sudo journalctl --no-pager -n 20 -u sv-validator; }
+restarts() { systemctl show --property NRestarts --value sv-validator; }
+sv deploy "-e @$work/builder.yml" || { show; exit 1; }
 sudo find /opt/sv-manager/releases -maxdepth 1 -name 'builder-*' -exec cp -p {} .sidecar-cache/ \;
-sv setup "-e @$work/builder.yml" | tee "$work/second"
-grep -Eq 'changed=0 ' "$work/second" || { echo "FAIL $builder: second setup changed something"; exit 1; }
+echo "ok   $builder: the real client runs with the rendered flags"
+sv deploy "-e @$work/builder.yml" | tee "$work/second"
+grep -Eq 'changed=0 ' "$work/second" || { echo "FAIL $builder: second deploy changed something"; exit 1; }
+[ "$(restarts)" = 0 ] || { show; echo "FAIL $builder: the validator restarted by itself"; exit 1; }
+
+# `make restart` stops a voting validator this way; ours is still downloading a snapshot.
+sudo -u solana /opt/sv-manager/releases/jito-*/bin/agave-validator --ledger /mnt/solana/ledger exit --force
+sleep 5
+[ "$(restarts)" = 1 ] && systemctl is-active sv-validator || { show; echo "FAIL $builder: exit"; exit 1; }
+echo "ok   $builder: the real client exits on request and systemd starts it again"
+sudo systemctl stop sv-builder sv-validator || sudo systemctl stop sv-validator
 
 if [ "$builder" = gravity ]; then
-  # The connector has no config check; reaching the absent validator proves that it accepted the file.
+  # The connector has no config check; reaching the stopped validator proves that it accepted the file.
   sidecar=$(echo /opt/sv-manager/releases/builder-gravity-*)
   sudo sed -e 's/@OWN_TPU@/192.0.2.1:8009/; s/@OWN_TPU_FORWARDS@/192.0.2.1:8010/' /opt/sv-manager/staged/builder.conf \
     | sudo -u solana tee /home/solana/connector.toml >/dev/null
@@ -53,12 +65,5 @@ if [ "$builder" = gravity ]; then
   echo "ok   gravity: the connector is built and accepts its configuration"
 fi
 
-# A rejected flag ends the process at once; a validator that accepted them keeps running.
-sudo rm -f /var/log/sv-manager/validator.log
-code=0
-sudo prlimit --nofile=1000000 sudo -u solana timeout --kill-after=10 30 /opt/sv-manager/staged/start.sh || code=$?
-sudo head -c 3000 /var/log/sv-manager/validator.log
-[ "$code" = 124 ] || [ "$code" = 137 ] || { echo "FAIL $builder: the validator exited with $code"; sudo tail -20 /var/log/sv-manager/validator.log; exit 1; }
-echo "ok   $builder: the real client runs with the rendered flags"
 [ "$(sysctl -n vm.max_map_count)" = 1000000 ] || { echo "FAIL kernel settings"; exit 1; }
 sudo ufw status verbose

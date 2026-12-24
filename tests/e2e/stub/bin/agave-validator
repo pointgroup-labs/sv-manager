@@ -4,6 +4,7 @@ import http.server
 import json
 import os
 import pathlib
+import signal
 import sys
 import time
 
@@ -35,6 +36,14 @@ if "set-identity" in argv:
     running.write_text(pubkey(argv[-1]))
     sys.exit()
 
+if "exit" in argv:
+    os.kill(int((ledger / "pid").read_text()), signal.SIGTERM)
+    (ledger / "exits").open("a").write("exit\n")
+    sys.exit()
+
+if (ledger / "crash").exists():
+    sys.exit("crashed on request")
+(ledger / "pid").write_text(str(os.getpid()))
 running.write_text(pubkey(value("--identity")))
 staked = pubkey(value("--authorized-voter"))
 
@@ -50,11 +59,15 @@ class Rpc(http.server.BaseHTTPRequestHandler):
         elsewhere = pathlib.Path("/tmp/votes-elsewhere").exists()
         voting = elsewhere or identity == staked
         account = {"votePubkey": value("--vote-account"), "nodePubkey": staked,
-                   "lastVote": slot - 2 if voting else 7}
+                   "lastVote": slot - 2 if voting else 7, "activatedStake": 100}
+        leader = pathlib.Path("/tmp/leader-slots")
         me = {"pubkey": identity, "gossip": "10.0.0.1:8001", "tpuQuic": "10.0.0.1:8009",
               "tpuForwardsQuic": "10.0.0.1:8010"}
         result = {"getHealth": "ok", "getSlot": slot, "getGenesisHash": "G",
                   "getIdentity": {"identity": identity}, "getClusterNodes": [me],
+                  "getEpochInfo": {"absoluteSlot": 432010, "slotIndex": 10, "slotsInEpoch": 432000},
+                  "getLeaderSchedule": {staked: json.loads(leader.read_text()) if leader.exists() else []},
+                  "getRecentPerformanceSamples": [{"samplePeriodSecs": 60, "numSlots": 240}],
                   "getVoteAccounts": {"current": [account], "delinquent": []}}[method]
         body = json.dumps({"jsonrpc": "2.0", "id": 1, "result": result}).encode()
         self.send_response(200)
