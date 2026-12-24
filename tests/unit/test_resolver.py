@@ -160,6 +160,7 @@ def test_allnodes_is_a_jito_client():
     assert "--tip-payment-program-pubkey" in result["argv"]
     assert result["clients"]["allnodes"]["id"] == "JitoLabs"
     assert "agave-base" not in result["clients"]
+    assert "client allnodes cannot run" in problems(client="allnodes", flags={"--xdp-chain-loading": True})
 
 
 def test_environment_names_and_types():

@@ -3,6 +3,8 @@
 extends: jito
 identify: {id: JitoLabs, marker: SOLANA_ALLNODES_ENDPOINTS_OVERRIDE}
 xdp_over_bonds: true
+# Needs CAP_SYS_ADMIN, which the unit does not grant.
+forbidden_flags: [--xdp-chain-loading]
 release:
   url: https://github.com/allnodes/solana-jito/releases/download/v{version}-allnodes/solana-jito-v{version}-allnodes.tar.gz
   default: 4.5.2

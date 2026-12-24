@@ -89,9 +89,12 @@ def resolve(node, clients, builders):
         for flag in part
         if flag in (node.get("flags") or {})
     )
-    for flag in builder.get("forbidden_flags", []):
-        if flags.get(flag) not in (None, False):
-            problems.append(f"builder {node['builder']} cannot run with {flag}")
+    for owner, definition in ((f"builder {node['builder']}", builder), (f"client {client_name}", client)):
+        problems.extend(
+            f"{owner} cannot run with {flag}"
+            for flag in definition.get("forbidden_flags", [])
+            if flags.get(flag) not in (None, False)
+        )
     if not params.get("vote_account"):
         problems.append("sv_vote_account is required")
     if problems:
