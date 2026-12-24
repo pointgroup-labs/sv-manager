@@ -137,7 +137,7 @@ pid=$(main_pid)
 
 on bash -c 'echo "[100, 100000]" > /tmp/leader-slots'
 sv restart "-e stub=2 -e sv_restart_wait_minutes=0" && fail "restarted before a leader slot"
-grep -q 'leader slot starts in' "$work/out" || fail "refusal names the next gap"
+grep -q 'Nothing changed: the next gap' "$work/out" || fail "refusal names the next gap"
 expect "a restart waits for a leader gap" "$(main_pid) $(running_version)" "$pid 1"
 on readlink /opt/sv-manager/current > "$work/before"
 
@@ -231,12 +231,14 @@ expect "the preview changes nothing" "$(old_pid) $(on ls /opt)" "$pid "
 
 on bash -c 'echo "[100, 100000]" > /tmp/leader-slots'
 sv migrate "-e @$work/legacy.yml -e sv_restart_wait_minutes=0" && fail "switched before a leader slot"
+grep -q 'solana-validator.service runs as before' "$work/out" || fail "refusal names the running service"
 expect "the old validator runs until a leader gap" "$(old_pid) $(state)" "$pid active inactive $staked"
 on rm /tmp/leader-slots
 
 on mkdir -p /etc/systemd/system/sv-validator.service.d
 on bash -c 'printf "[Unit]\nRequires=missing.service\n" > /etc/systemd/system/sv-validator.service.d/broken.conf'
 sv migrate "-e @$work/legacy.yml" && fail "a failed start was called a success"
+grep -q 'solana-validator.service runs again' "$work/out" || fail "the report says what runs"
 sleep 2
 expect "the old validator returns if the new one cannot start" "$(state)" "active inactive $staked"
 on rm /etc/systemd/system/sv-validator.service.d/broken.conf
