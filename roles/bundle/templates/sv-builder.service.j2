@@ -13,8 +13,11 @@ RuntimeDirectory=sv-builder
 RuntimeDirectoryMode=0700
 # ExecStopPost still needs the configuration.
 RuntimeDirectoryPreserve=yes
+{% if sidecar.config is defined %}
 ExecStartPre={{ sv_root }}/current/builder-config {{ sv_root }}/current/builder.conf {{ config }}
-ExecStart={{ sidecar.start | replace('{binary}', words['{binary}']) | replace('{config}', words['{config}']) }}
+{% endif %}
+ExecStart={{ sidecar.start | replace('{binary}', words['{binary}']) | replace('{config}', words['{config}']) }}{% for word in sidecar.argv %} {{ word | replace('%', '%%') | replace('$', '$$') | to_json }}{% endfor %}
+
 {% if sidecar.stop_post is defined %}
 # Runs after a crash too.
 ExecStopPost={{ sidecar.stop_post | replace('{binary}', words['{binary}']) | replace('{config}', words['{config}']) }}

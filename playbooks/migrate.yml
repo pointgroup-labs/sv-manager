@@ -18,6 +18,8 @@
         user: "{{ sv_user }}"
         client: ["{{ sv_plan.client }}", "{{ sv_plan.version }}"]
         clients: "{{ sv_plan.clients }}"
+        sidecar_argv: "{{ sv_plan.sidecar.argv if sv_plan.sidecar is not none else [] }}"
+        sidecar_processes: "{{ sv_plan.sidecar_processes }}"
         environment: "{{ dict(sv_environment.keys() | zip(sv_environment.values() | map('string') | map('hash', 'sha256'))) }}"
         accepted: "{{ sv_migrate_accept | default([]) }}"
       register: sv_legacy
@@ -105,7 +107,7 @@
 
     - name: Remember the way back
       ansible.builtin.copy:
-        content: "{{ {'unit': sv_legacy.unit, 'boots_as': sv_legacy.boots_as} | to_nice_json }}\n"
+        content: "{{ {'unit': sv_legacy.unit, 'sidecar': sv_legacy.sidecar, 'boots_as': sv_legacy.boots_as} | to_nice_json }}\n"
         dest: "{{ sv_root }}/migrated-from.json"
         mode: "0644"
 
@@ -114,6 +116,7 @@
         name: handover
       vars:
         sv_source: "{{ sv_legacy.unit }}"
+        sv_source_sidecar: "{{ sv_legacy.sidecar }}"
         sv_target: sv-validator.service
         sv_target_boots_as: "{{ sv_staked_pubkey if sv_legacy.identity == sv_staked_pubkey else sv_unstaked_pubkey }}"
 

@@ -5,6 +5,7 @@
     target: "{{ sv_target }}"
     target_boots_as: "{{ sv_target_boots_as }}"
     sidecar: "{{ sv_source_sidecar }}"
+    target_sidecar: "{{ sv_target_sidecar }}"
     allow_down: "{{ sv_allow_down }}"
     ledger: "{{ sv_ledger_dir }}"
     staked_pubkey: "{{ sv_staked_pubkey }}"

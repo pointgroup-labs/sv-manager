@@ -6,10 +6,12 @@ from foreign import (
     compare,
     compare_client,
     compare_environment,
+    compare_sidecar,
     identify,
     parse,
     processes,
     pubkey,
+    sidecars,
     units,
     xdp,
 )
@@ -124,6 +126,19 @@ def test_xdp_is_read_as_what_the_client_does(argv, version, expected):
     flags = parse(argv)
     assert xdp(flags, version) == expected
     assert flags == {}
+
+
+def test_a_builder_process_is_found_and_compared(tmp_path):
+    argv = ["--ledger", "/l", "--strategy", "mrev", "--relayer-url", "http://t", "--commission-bps", "1"]
+    process(tmp_path, 1, ["/opt/harmonic-scheduler", *argv], "hs.service")
+    process(tmp_path, 2, ["/bin/other"], "x.service")
+    (found,) = sidecars(["harmonic-scheduler"], tmp_path)
+    assert (found["name"], found["unit"]) == ("harmonic-scheduler", "hs.service")
+    new = ["--strategy", "fba", "--remote-tpu-url", "http://t"]
+    _, problems, _ = compare_sidecar(found, new, "harmonic")
+    assert len(problems) == 1 and "mrev -> fba" in problems[0]
+    assert not compare_sidecar(found, new, "harmonic", ["--strategy"])[1]
+    assert compare_sidecar(found, [], "harmonic")[2] == {"sv_builder": "harmonic"}
 
 
 def test_losing_xdp_is_a_problem():

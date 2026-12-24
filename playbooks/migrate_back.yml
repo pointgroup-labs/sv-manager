@@ -41,6 +41,7 @@
         sv_source: sv-validator.service
         sv_source_sidecar: sv-builder.service
         sv_target: "{{ sv_origin.unit }}"
+        sv_target_sidecar: "{{ sv_origin.sidecar }}"
         sv_target_boots_as: "{{ sv_origin.boots_as }}"
         sv_allow_down: true
 

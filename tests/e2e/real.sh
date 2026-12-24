@@ -32,6 +32,7 @@ sv() { make -s "$1" INVENTORY="$work/inventory/testnet.yml" ARGS="${2:-}"; }
 
 case $builder in
   gravity) options='{relay_addrs: ["tcp://192.0.2.1:12000"], connector_core: 2}' ;;
+  harmonic) options='{region: slc}' ;;
   *) options='{}' ;;
 esac
 printf 'sv_builder: %s\nsv_builder_options: %s\nsv_client: %s\nsv_xdp: %s\n' "$builder" "$options" "$client" "${xdp:-{\}}" > "$work/builder.yml"
@@ -63,6 +64,13 @@ echo "ok   $client: migrate recognises the real binary"
 if [ -n "$xdp" ]; then
   sudo grep -m1 'XDP enabled on CPU cores' $log || { show; echo "FAIL $builder: XDP is off"; exit 1; }
   echo "ok   $builder: the real client starts with XDP"
+fi
+
+if [ "$builder" = harmonic ]; then
+  sleep 5
+  sudo journalctl --no-pager -u sv-builder | tail -20
+  [ "$(systemctl show --property NRestarts --value sv-builder)" = 0 ] && systemctl is-active sv-builder || { echo "FAIL harmonic: scheduler"; exit 1; }
+  echo "ok   harmonic: the real scheduler accepts its flags and keeps running"
 fi
 
 # `make restart` stops a voting validator this way; ours is still downloading a snapshot.

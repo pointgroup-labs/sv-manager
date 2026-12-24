@@ -1,0 +1,35 @@
+# https://docs.harmonic.gg/run-a-validator/setup/salsa/salsa-4.4 -- Harmonic must allow your identity first.
+default_client: allnodes-harmonic
+clients: {allnodes-harmonic: ">=4.4.0"}
+tpu_modes: [own]
+options:
+  region: {type: str, required: true, choices: "{regions}"}
+  strategy: {type: str, default: fba, choices: [fba, fifo, mrev]}
+  num_workers: {type: int, min: 1, max: 64, default: 8}
+# https://docs.harmonic.gg/run-a-validator/endpoints
+clusters:
+  testnet:
+    regions:
+      slc: {engine: "https://testnet.be.harmonic.gg", remote_tpu: "https://testnet.tpu.harmonic.gg", shred_receiver: "64.130.53.76:8001"}
+  mainnet:
+    regions:
+      ams: {engine: "https://ams.auction.harmonic.gg", remote_tpu: "https://ams.tpu.harmonic.gg", shred_receiver: "63.254.166.232:8001"}
+      ewr: {engine: "https://ewr.auction.harmonic.gg", remote_tpu: "https://ewr.tpu.harmonic.gg", shred_receiver: "64.130.45.196:8001"}
+      fra: {engine: "https://fra.auction.harmonic.gg", remote_tpu: "https://fra.tpu.harmonic.gg", shred_receiver: "198.13.140.105:8001"}
+      lon: {engine: "https://lon.auction.harmonic.gg", remote_tpu: "https://lon.tpu.harmonic.gg", shred_receiver: "64.130.46.242:8001"}
+      tyo: {engine: "https://tyo.auction.harmonic.gg", remote_tpu: "https://tyo.tpu.harmonic.gg", shred_receiver: "198.13.133.200:8001"}
+      sgp: {engine: "https://sgp.auction.harmonic.gg", remote_tpu: "https://sgp.tpu.harmonic.gg", shred_receiver: "198.13.130.10:8001"}
+      slc: {engine: "https://slc.auction.harmonic.gg", remote_tpu: "https://slc.tpu.harmonic.gg", shred_receiver: "64.130.33.192:8001"}
+flags:
+  --enable-scheduler-bindings: true
+  --shred-receiver-address: "{shred_receiver}"
+forbidden_flags: [--bam-url]
+sidecar:
+  # The validator restores its own TPU when the scheduler goes away.
+  binary: bin/harmonic-scheduler
+  flags:
+    --ledger: "{ledger_dir}"
+    --block-engine-url: "{engine}"
+    --remote-tpu-url: "{remote_tpu}"
+    --strategy: "{strategy}"
+    --num-workers: "{num_workers}"

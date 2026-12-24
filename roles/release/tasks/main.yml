@@ -75,6 +75,11 @@
     sv_known_flags: "{{ sv_help.stdout | regex_findall('--[a-z0-9][a-z0-9-]*') | unique }}"
     sv_unknown_flags: "{{ sv_plan.argv | select('match', '^--[a-z]') | unique | difference(sv_known_flags) }}"
 
+- name: Use the sidecar that comes with the client
+  ansible.builtin.set_fact:
+    sv_sidecar_binary: "{{ sv_release_dir }}/{{ sv_plan.sidecar.binary }}"
+  when: sv_plan.sidecar.binary is defined
+
 - name: Build the sidecar
   ansible.builtin.include_tasks: sidecar.yml
-  when: sv_plan.sidecar is not none
+  when: sv_plan.sidecar.source is defined

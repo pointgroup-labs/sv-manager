@@ -1,5 +1,5 @@
 default_client: jito
-clients: {jito: ">=4.4.0", allnodes: ">=4.4.0"}
+clients: {jito: ">=4.4.0", allnodes-jito: ">=4.4.0"}
 options:
   block_engine_url: {type: str, required: false}
 clusters:

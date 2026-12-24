@@ -104,6 +104,7 @@ system, a partition table or a mount.
 
 ## Scope
 
-Stage 1: the clients `jito` and `allnodes`, and the builders `native`, `jito` and `gravity`. Next: BAM, Harmonic,
+Stage 1: the clients `jito`, `allnodes-jito` and `allnodes-harmonic`, and the builders
+`native`, `jito`, `gravity` and `harmonic`. Next: BAM,
 Agave built from source, restart and upgrade with rollback, hotswap, monitoring, Firedancer,
 Rakurai.

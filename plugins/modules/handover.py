@@ -16,6 +16,7 @@ options:
   target: {description: Unit to start., type: str, required: true}
   target_boots_as: {description: Public key the target starts with., type: str, required: true}
   sidecar: {description: Unit that belongs to the source and stops first., type: str, default: ""}
+  target_sidecar: {description: Unit that belongs to the target and starts after it., type: str, default: ""}
   allow_down: {description: Go on when the source does not answer., type: bool, default: false}
   ledger: {description: Ledger directory., type: path, required: true}
   staked_pubkey: {description: Public key of the staked identity., type: str, required: true}
@@ -69,6 +70,7 @@ def main():
             "target": {"type": "str", "required": True},
             "target_boots_as": {"type": "str", "required": True},
             "sidecar": {"type": "str", "default": ""},
+            "target_sidecar": {"type": "str", "default": ""},
             "allow_down": {"type": "bool", "default": False},
             "ledger": {"type": "path", "required": True},
             "staked_pubkey": {"type": "str", "required": True},
@@ -99,6 +101,10 @@ def main():
         )
         systemctl("daemon-reload")
 
+    def start_sidecar(unit):
+        if unit:
+            systemctl("enable", "--now", "--no-block", unit, check=False)
+
     old = next((p for p in processes() if p["unit"] == source), None)
     if any(p["unit"] != source for p in processes()):
         module.fail_json(msg="Nothing changed: another validator runs on this host.")
@@ -125,6 +131,7 @@ def main():
         code, output, error = module.run_command(command)
         if code != 0 and os.path.exists(f"/proc/{old['pid']}"):
             allow(source)
+            start_sidecar(node["sidecar"])
             module.fail_json(msg=f"{source} refused to exit and runs as before: {error or output}")
         for _ in range(30):
             if not os.path.exists(f"/proc/{old['pid']}"):
@@ -140,9 +147,11 @@ def main():
         block(target)
         allow(source)
         systemctl("start", source)
+        start_sidecar(node["sidecar"])
         module.fail_json(msg=f"systemd could not start {target}; {source} runs again: {error or output}")
     systemctl("disable", source, check=False)
     systemctl("enable", target)
+    start_sidecar(node["target_sidecar"])
     module.exit_json(changed=True, done=True, ready=True, reason=reason, wait_seconds=0, restarts=0)
 
 

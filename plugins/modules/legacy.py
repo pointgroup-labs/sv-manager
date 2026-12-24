@@ -12,6 +12,8 @@ options:
   user: {description: User of the new validator., type: str}
   client: {description: Name and version of the planned client., type: list, elements: str}
   clients: {description: How to recognise each known client., type: dict}
+  sidecar_argv: {description: Flags of the planned builder's process., type: list, elements: str, default: []}
+  sidecar_processes: {description: Known builder processes and their builders., type: dict, default: {}}
   environment: {description: SHA-256 of each planned environment variable., type: dict, default: {}}
   accepted: {description: Flags whose change or loss is intended., type: list, elements: str, default: []}
 author: Point Group Labs (@pointgroup-labs)
@@ -20,27 +22,33 @@ author: Point Group Labs (@pointgroup-labs)
 try:
     from ansible.module_utils.basic import AnsibleModule
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.foreign import (
+        TIP_FLAGS,
         compare,
         compare_client,
         compare_environment,
+        compare_sidecar,
         environment,
         identify,
         parse,
         processes,
         pubkey,
+        sidecars,
         units,
     )
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.solana import RpcError, rpc
 except ImportError:  # unit tests import the file directly
     from foreign import (
+        TIP_FLAGS,
         compare,
         compare_client,
         compare_environment,
+        compare_sidecar,
         environment,
         identify,
         parse,
         processes,
         pubkey,
+        sidecars,
         units,
     )
 
@@ -62,6 +70,8 @@ def main():
             "user": {"type": "str"},
             "client": {"type": "list", "elements": "str"},
             "clients": {"type": "dict"},
+            "sidecar_argv": {"type": "list", "elements": "str", "default": []},
+            "sidecar_processes": {"type": "dict", "default": {}},
             "environment": {"type": "dict", "default": {}},
             "accepted": {"type": "list", "elements": "str", "default": []},
         },
@@ -101,7 +111,16 @@ def main():
         module.fail_json(
             msg=f"Cannot tell which client runs, `{old['program']} --version` says {reported!r}."
         )
+    known = module.params["sidecar_processes"]
+    beside = sidecars(known)
+    if len({p["unit"] for p in beside}) > 1:
+        module.fail_json(msg=f"Expected one builder process, found {[p['unit'] for p in beside]}.")
+    # The tip flags of Harmonic before 4.4 count as flags of the validator.
+    for flag, values in parse(beside[0]["argv"]).items() if beside else ():
+        if flag in TIP_FLAGS:
+            flags.setdefault(flag, values)
     results = (
+        *(compare_sidecar(p, module.params["sidecar_argv"], known[p["name"]], accepted) for p in beside[:1]),
         compare_client(client, new, module.params["clients"], accepted),
         compare_environment(environment(old["pid"]), module.params["environment"], accepted),
         compare(flags, parse(module.params["argv"]), accepted, versions=(client[1], new[1])),
@@ -122,6 +141,7 @@ def main():
         changed=False,
         **result,
         unit=old["unit"],
+        sidecar=beside[0]["unit"] if beside else "",
         identity=identity,
         boots_as=pubkey(flags["--identity"][0]),
         identity_file=flags["--identity"][0],

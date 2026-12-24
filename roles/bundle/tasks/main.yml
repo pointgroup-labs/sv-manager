@@ -9,10 +9,12 @@
     sv_validator_files:
       start.sh: "{{ lookup('ansible.builtin.template', 'start.sh.j2') }}"
       sv-validator.service: "{{ lookup('ansible.builtin.template', 'sv-validator.service.j2') }}"
-    sv_sidecar_files:
+    sv_sidecar_files: "{{ sv_sidecar_unit | combine(sv_sidecar_config if sv_plan.sidecar.config is defined else {}) }}"
+    sv_sidecar_unit:
+      sv-builder.service: "{{ lookup('ansible.builtin.template', 'sv-builder.service.j2') }}"
+    sv_sidecar_config:
       builder.conf: "{{ lookup('ansible.builtin.template', sv_plan.builder_dir ~ '/' ~ sv_plan.sidecar.config) }}"
       builder-config: "{{ lookup('ansible.builtin.template', 'builder-config.py.j2') }}"
-      sv-builder.service: "{{ lookup('ansible.builtin.template', 'sv-builder.service.j2') }}"
 
 - name: Name the bundle after its content
   ansible.builtin.set_fact:

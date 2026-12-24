@@ -180,6 +180,7 @@ on tar -xzf /srv/v1.tar.gz -C /home/solana --strip-components 1
 docker exec -i "$name" bash -e <<'IN'
 cp /srv/cluster/staked.json /home/solana/.secrets/identity.json
 echo "# SOLANA_ALLNODES_ENDPOINTS_OVERRIDE" >> /home/solana/bin/agave-validator
+sed -i s/JitoLabs/HarmonicAgave/ /home/solana/bin/agave-validator
 cat > /home/solana/start-agave.sh <<'S'
 #!/bin/bash
 PARAMS=(
@@ -188,7 +189,7 @@ PARAMS=(
   "--vote-account" "VoteAccount"
   "--ledger" "/mnt/ledger" "--accounts" "/mnt/ramdisk/accounts" "--snapshots" "/mnt/snapshots"
   "--limit-ledger-size" "50000000" "--rpc-port" "8899" "--commission-bps" "500"
-  "--shred-receiver-address" "192.0.2.9:20000" "--no-port-check"
+  "--shred-receiver-address" "192.0.2.9:20000" "--shred-receiver-address" "64.130.53.76:8001" "--no-port-check" "--enable-scheduler-bindings"
 )
 exec agave-validator "${PARAMS[@]}"
 S
@@ -204,11 +205,19 @@ RestartSec=1
 [Install]
 WantedBy=multi-user.target
 S
-systemctl enable --now solana-validator
+cat > /etc/systemd/system/harmonic-scheduler.service <<'S'
+[Service]
+User=solana
+ExecStart=/home/solana/bin/harmonic-scheduler --ledger /mnt/ledger --strategy fifo --num-workers 8
+[Install]
+WantedBy=multi-user.target
+S
+systemctl enable --now solana-validator harmonic-scheduler
 IN
 sleep 2
 old_pid() { on systemctl show -P MainPID solana-validator; }
 active() { on systemctl is-active "$1" || true; }
+schedulers() { echo "$(active harmonic-scheduler) $(active sv-builder) $(on pgrep -fc 'bash .*/harmonic-scheduler')"; }
 state() { echo "$(active solana-validator) $(active sv-validator) $(on cat /mnt/ledger/running-identity)"; }
 pid=$(old_pid)
 
@@ -217,8 +226,8 @@ grep -q 'make migrate' "$work/out" || fail "refusal names migrate"
 step "deploy refuses a host with another validator"
 
 sv migrate "" DRYRUN=1 && fail "differences were ignored"
-for text in 'sv_ledger_dir: /mnt/ledger' 'commission_bps: ' 'shred-receiver-address: 192.0.2.9:20000' \
-  'no-port-check' 'sv_client: allnodes' 'cores: auto' 'variable METRICS'; do
+for text in 'sv_ledger_dir: /mnt/ledger' 'commission_bps: ' 'shred-receiver-address: 192.0.2.9:20000 64.130.53.76:8001' \
+  'no-port-check' 'sv_client: allnodes-harmonic' 'sv_builder: harmonic' 'cores: auto' 'variable METRICS'; do
   grep -q -- "$text" "$work/out" || fail "report shows $text"
 done
 grep -q password "$work/out" && fail "the report shows a secret"
@@ -229,8 +238,9 @@ sv_ledger_dir: /mnt/ledger
 sv_accounts_dir: /mnt/ramdisk/accounts
 sv_snapshots_dir: /mnt/snapshots
 sv_client_options: {commission_bps: 500}
-sv_flags: {--shred-receiver-address: "192.0.2.9:20000"}
-sv_client: allnodes
+sv_flags: {--shred-receiver-address: ["64.130.53.76:8001", "192.0.2.9:20000"]}
+sv_builder: harmonic
+sv_builder_options: {region: slc, strategy: fifo}
 sv_xdp: {cores: auto}
 sv_environment: {METRICS: password}
 sv_migrate_accept: [--no-port-check]
@@ -249,11 +259,14 @@ on bash -c 'printf "[Unit]\nRequires=missing.service\n" > /etc/systemd/system/sv
 sv migrate "-e @$work/legacy.yml" && fail "a failed start was called a success"
 grep -q 'solana-validator.service runs again' "$work/out" || fail "the report says what runs"
 sleep 2
-expect "the old validator returns if the new one cannot start" "$(state)" "active inactive $staked"
+expect "the old validator returns if the new one cannot start" "$(state) $(schedulers)" "active inactive $staked active inactive 1"
 on rm /etc/systemd/system/sv-validator.service.d/broken.conf
 
 sv migrate "-e @$work/legacy.yml" || fail migrate
 expect "migrate keeps the voting identity" "$(state)" "inactive active $staked"
+sleep 2
+expect "only the new scheduler runs" "$(schedulers) $(on systemctl is-enabled harmonic-scheduler || true)" "inactive active 1 disabled"
+on cat /tmp/harmonic-scheduler | grep -q -- '--strategy fifo' || fail "the strategy is kept"
 on systemctl start solana-validator && fail "the old service could still start"
 expect "the old service is blocked" "$(on systemctl is-enabled solana-validator || true) $(state)" "disabled inactive active $staked"
 sv deploy "-e @$work/legacy.yml" || fail "deploy after migrate"
@@ -263,7 +276,7 @@ expect "XDP gets its capabilities" "$(on bash -c 'grep CapEff /proc/$(systemctl 
   "$(printf 'CapEff:\t000000c000003000')"
 
 sv migrate-back "-e @$work/legacy.yml" || fail migrate-back
-expect "migrate-back returns to the old service" "$(state)" "active inactive $staked"
+expect "migrate-back returns to the old service" "$(state) $(schedulers)" "active inactive $staked active inactive 1"
 on systemctl start sv-validator && fail "two validators could run"
 expect "and blocks the new one" "$(on systemctl is-enabled sv-validator || true) $(state)" "disabled active inactive $staked"
 }

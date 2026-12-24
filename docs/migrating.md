@@ -24,7 +24,7 @@ is kept.
    ```
 
 sv-manager installs next to the running validator, waits for a gap between leader slots, blocks
-the old service, asks the old validator to exit and starts the new one with the same identity.
+the old service, stops its `harmonic-scheduler` if there is one, asks the old validator to exit and starts the new one with the same identity.
 If systemd cannot start the new service, the old one starts again.
 
 ## Go back
@@ -38,7 +38,7 @@ deleted. Going back to an older client version can fail if that version cannot r
 
 ## Limits
 
-- Not yet supported: Firedancer, and validators with BAM, Harmonic or Rakurai.
+- Not yet supported: Firedancer, and validators with BAM or Rakurai.
 - Move one release at a time: migrate with the client version you run, then upgrade.
 - Settings of the old systemd unit, such as `CPUAffinity` or `ExecStartPre`, are reported, not copied.
 - Other services and scripts that name the old service keep pointing at it. Check them first.

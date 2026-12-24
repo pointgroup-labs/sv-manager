@@ -1,0 +1,9 @@
+# https://github.com/allnodes/solana-harmonic-jito, Harmonic's Salsa with the changes of Allnodes. The archive
+# also contains harmonic-scheduler. Harmonic itself publishes Salsa only as source.
+extends: allnodes-jito
+identify: {id: HarmonicAgave, marker: SOLANA_ALLNODES_ENDPOINTS_OVERRIDE}
+release:
+  url: https://github.com/allnodes/solana-harmonic-jito/releases/download/v{version}-allnodes/solana-harmonic-jito-v{version}-allnodes.tar.gz
+  default: 4.5.2
+  tested:
+    4.5.2: 4cefe7ca97a38c8838443ea392f5568c58b0fdd6080b67623719a1e151e80fdf

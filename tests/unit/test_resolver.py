@@ -155,12 +155,38 @@ def test_xdp_settings_are_checked():
 
 
 def test_allnodes_is_a_jito_client():
-    result = plan(client="allnodes")
+    result = plan(client="allnodes-jito")
     assert result["release"]["url"].startswith("https://github.com/allnodes/solana-jito/")
     assert "--tip-payment-program-pubkey" in result["argv"]
-    assert result["clients"]["allnodes"]["id"] == "JitoLabs"
+    assert result["clients"]["allnodes-jito"]["id"] == "JitoLabs"
     assert "agave-base" not in result["clients"]
-    assert "client allnodes cannot run" in problems(client="allnodes", flags={"--xdp-chain-loading": True})
+    assert "client allnodes-jito cannot run" in problems(
+        client="allnodes-jito", flags={"--xdp-chain-loading": True}
+    )
+
+
+def test_harmonic_takes_everything_from_its_region():
+    result = plan(builder="harmonic", builder_options={"region": "slc"})
+    assert result["client"] == "allnodes-harmonic"
+    assert "/solana-harmonic-jito/" in result["release"]["url"]
+    assert value(result["argv"], "--shred-receiver-address") == "64.130.53.76:8001"
+    assert "--tip-payment-program-pubkey" in result["argv"]
+    argv = result["sidecar"]["argv"]
+    assert value(argv, "--block-engine-url") == "https://testnet.be.harmonic.gg"
+    assert (value(argv, "--strategy"), value(argv, "--num-workers")) == ("fba", "8")
+    assert result["sidecar_processes"] == {"harmonic-scheduler": "harmonic"}
+    argv = plan(builder="harmonic", cluster="mainnet", builder_options={"region": "fra"})["sidecar"]["argv"]
+    assert value(argv, "--remote-tpu-url") == "https://fra.tpu.harmonic.gg"
+
+
+def test_harmonic_mistakes_name_the_choices():
+    assert "one of: slc" in problems(builder="harmonic", builder_options={"region": "fra"})
+    assert "fba, fifo, mrev" in problems(
+        builder="harmonic", builder_options={"region": "slc", "strategy": "x"}
+    )
+    assert "does not support client jito" in problems(
+        builder="harmonic", client="jito", builder_options={"region": "slc"}
+    )
 
 
 def test_environment_names_and_types():
@@ -178,7 +204,7 @@ def test_flag_a_builder_forbids_is_rejected():
 
 
 def test_unknown_names_list_the_choices():
-    assert "gravity, jito, native" in problems(builder="nope")
+    assert "gravity, harmonic, jito, native" in problems(builder="nope")
     assert "mainnet, testnet" in problems(cluster="devnet")
 
 

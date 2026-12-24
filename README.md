@@ -68,6 +68,7 @@ Set `sv_builder` for a host:
 | `native` | The client's own scheduler | |
 | `jito` | Jito block engine | |
 | `gravity` | [Gravity](https://github.com/gravityblocks/gravity-connector) connector as a sidecar | `relay_addrs`, `connector_core` |
+| `harmonic` | [Harmonic](https://docs.harmonic.gg) scheduler as a sidecar | `region`; Harmonic must allow your identity first |
 
 Builder settings go in `sv_builder_options`:
 
@@ -87,7 +88,7 @@ sv_tpu: {mode: custom, address: "192.0.2.20:8004", forwards_address: "192.0.2.20
 ## Client, XDP and environment
 
 ```yaml
-sv_client: allnodes                    # default: jito
+sv_client: allnodes-jito               # default: chosen by the builder
 sv_xdp: {cores: 3, zero_copy: true}    # send blocks through XDP; off unless set
 sv_environment: {RUST_LOG: info}       # values never show up in the output
 ```
@@ -95,7 +96,11 @@ sv_environment: {RUST_LOG: info}       # values never show up in the output
 | Client | |
 |---|---|
 | `jito` | [Jito-Solana](https://github.com/jito-foundation/jito-solana) |
-| `allnodes` | [Allnodes' fork of it](https://github.com/allnodes/solana-jito). It connects to servers of Allnodes, which can change some of its settings while it runs |
+| `allnodes-jito` | [Allnodes' fork of it](https://github.com/allnodes/solana-jito) |
+| `allnodes-harmonic` | [Allnodes' fork of Harmonic Salsa](https://github.com/allnodes/solana-harmonic-jito), used by the builder `harmonic` |
+
+The Allnodes clients connect to servers of Allnodes, which can change some of their settings while
+they run.
 
 `sv_flags` adds or overrides any validator flag. `make deploy` refuses flags the installed version does
 not know. All variables are listed in [`roles/*/meta/argument_specs.yml`](roles).

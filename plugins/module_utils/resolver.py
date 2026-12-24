@@ -70,7 +70,7 @@ def resolve(node, clients, builders):
         ("sv_builder_options", builder, node.get("builder_options")),
     ):
         specs = definition.get("options", {})
-        params.update(_options(owner, specs, given or {}, problems))
+        params.update(_options(owner, specs, given or {}, params, problems))
         cores.update({n: params.get(n) for n, spec in specs.items() if spec["type"] == "core"})
 
     xdp_flags = _xdp(node.get("xdp") or {}, client, params, cores, problems)
@@ -108,13 +108,26 @@ def resolve(node, clients, builders):
         "builder": node["builder"],
         "builder_dir": builder["dir"],
         "argv": _argv(flags),
-        "sidecar": builder.get("sidecar"),
+        "sidecar": _sidecar(builder, params),
+        "sidecar_processes": {
+            pathlib.Path(d["sidecar"]["binary"]).name: name
+            for name, d in builders.items()
+            if "binary" in d.get("sidecar", {})
+        },
         "xdp": {**node["xdp"], "over_bonds": client.get("xdp_over_bonds", False)}
         if node.get("xdp")
         else None,
         "clients": {name: d["identify"] for name, d in clients.items() if "identify" in d},
         "params": params,
     }
+
+
+def _sidecar(builder, params):
+    if "sidecar" not in builder:
+        return None
+    sidecar = {"start": "{binary}", **builder["sidecar"]}
+    flags = {flag: _render(value, params) for flag, value in sidecar.pop("flags", {}).items()}
+    return {**sidecar, "argv": _argv(flags)}
 
 
 def _pick(kind, name, known):
@@ -138,7 +151,7 @@ def _inherit(client, clients):
     return merged
 
 
-def _options(owner, specs, given, problems):
+def _options(owner, specs, given, params, problems):
     problems.extend(
         f"{owner}.{name} is unknown, choose one of: {', '.join(sorted(specs)) or 'none'}"
         for name in sorted(set(given) - set(specs))
@@ -153,6 +166,10 @@ def _options(owner, specs, given, problems):
         kind = {"int": int, "core": int, "str": str, "list": list}[spec["type"]]
         if not isinstance(value, kind) or isinstance(value, bool):
             problems.append(f"{owner}.{name} must be of type {spec['type']}, got {value!r}")
+        elif value not in (choices := _render(spec.get("choices", [value]), params)):
+            problems.append(f"{owner}.{name} must be one of: {', '.join(choices)}, got {value!r}")
+        elif isinstance(choices, dict):
+            values.update(choices[value])  # a choice such as a region stands for several values
         elif value == []:
             problems.append(f"{owner}.{name} must not be empty")
         elif kind is int and not spec.get("min", 0) <= value <= spec.get("max", value):

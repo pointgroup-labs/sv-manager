@@ -47,6 +47,12 @@ BUILDERS = {
     "--rakurai-activation-program-id": "Rakurai",
     "--enable-scheduler-bindings": "an external scheduler, such as Harmonic",
 }
+TIP_FLAGS = (
+    "--commission-bps",
+    "--tip-payment-program-pubkey",
+    "--tip-distribution-program-pubkey",
+    "--merkle-root-upload-authority",
+)
 ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 
 
@@ -84,6 +90,22 @@ def processes(proc="/proc"):
                 "uid": uid,
             }
         )
+    return found
+
+
+def sidecars(names, proc="/proc"):
+    """Return the running services among the programs `names`."""
+    found = []
+    for directory in pathlib.Path(proc).iterdir():
+        try:
+            words = (directory / "cmdline").read_text(errors="replace").rstrip("\0").split("\0")
+            unit = re.search(r"/([^/\n]+\.service)", (directory / "cgroup").read_text())
+        except OSError:
+            continue
+        for position, word in enumerate(words[:2]):  # a script comes after its interpreter
+            if os.path.basename(word) in names and unit:
+                found.append({"name": os.path.basename(word), "unit": unit[1], "argv": words[position + 1 :]})
+                break
     return found
 
 
@@ -145,6 +167,24 @@ def identify(image, reported, clients):
             if known["id"] == client and content.find(known.get("marker", "").encode()) >= 0:
                 return name, version
     return client, version
+
+
+def compare_sidecar(old, new, builder, accepted=()):
+    """Like `compare`, for the flags of a builder's process. `new` is empty if the plan has none."""
+    if not new:
+        return [], [f"{old['name']}: runs beside this validator -> gone"], {"sv_builder": builder}
+    notes, problems, new = [], [], parse(new)
+    for flag, values in sorted(parse(old["argv"]).items()):
+        flag = {"--relayer-url": "--remote-tpu-url"}.get(flag, flag)
+        # Since Agave 4.4 the validator takes the tip flags; `compare` looks at them there.
+        if flag in ("--ledger", "--log", *TIP_FLAGS) or new.get(flag) == values:
+            continue
+        change = f"{old['name']} {flag}: {' '.join(values)} -> {' '.join(new.get(flag, ['gone']))}"
+        if flag in accepted:
+            notes.append(f"{change} (accepted)")
+        else:
+            problems.append(f"{change}; see sv_builder_options")
+    return notes, problems, {}
 
 
 def compare_client(old, new, clients, accepted=()):
