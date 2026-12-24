@@ -1,6 +1,8 @@
 """Find validators on a host and compare their settings with a plan."""
 
+import hashlib
 import json
+import mmap
 import os
 import pathlib
 import re
@@ -11,6 +13,17 @@ RENAMED = {
     "--limit-ledger-size": "--limit-blockstore-size",
     "--experimental-poh-pinned-cpu-core": "--poh-pinned-cpu-core",
 }
+# Agave before 4.2 calls them experimental.
+XDP_FLAGS = {
+    f"--{prefix}xdp-{name}": key
+    for prefix in ("", "experimental-retransmit-")
+    for name, key in (("cpu-cores", "cores"), ("interface", "interface"), ("zero-copy", "zero_copy"))
+}
+# Set by systemd, the shell or the login, not by an operator for the validator.
+USUAL_ENVIRONMENT = re.compile(
+    "PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_.*|PWD|OLDPWD|SHLVL|_|TERM|INVOCATION_ID|JOURNAL_STREAM"
+    "|SYSTEMD_EXEC_PID|MEMORY_PRESSURE_.*|NOTIFY_SOCKET|MANAGERPID|[A-Z]+_DIRECTORY"
+)
 # Settings that have their own variable; the rest goes to sv_flags.
 VARIABLES = {
     "--vote-account": "sv_vote_account",
@@ -52,18 +65,21 @@ def processes(proc="/proc"):
         position = next((i for i, word in enumerate(words[:2]) if os.path.basename(word) in NAMES), None)
         if position is None or not {"--identity", "-i", "run"} & set(words):
             continue  # `agave-validator exit` and other clients
+        # The link works even after an upgrade deleted the file.
+        program, image = words[position], words[position]
         try:
-            program = os.readlink(directory / "exe").removesuffix(" (deleted)")
+            target = os.readlink(directory / "exe").removesuffix(" (deleted)")
         except OSError:
-            program = words[position]
-        if os.path.basename(program) not in NAMES:
-            program = words[position]
+            target = ""
+        if os.path.basename(target) in NAMES:
+            program, image = target, str(directory / "exe")
         unit = re.search(r"/([^/\n]+\.service)", group)
         found.append(
             {
                 "pid": int(directory.name),
                 "unit": unit[1] if unit else None,
                 "program": program,
+                "image": image,
                 "argv": words[position + 1 :],
                 "uid": uid,
             }
@@ -118,9 +134,76 @@ def pubkey(value):
     return "1" * (len(data) - len(data.lstrip(b"\0"))) + text
 
 
-def compare(old, new, accepted=()):
+def identify(image, reported, clients):
+    """Return `(client, version)` of a binary, given the output of its `--version`."""
+    version = re.search(r"\b(\d+\.\d+\.\d+[\w.-]*)", reported)
+    client = re.search(r"\bclient:(\w+)", reported)
+    client, version = client[1] if client else "unknown", version[1] if version else "unknown"
+    with open(image, "rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as content:
+        # A fork reports the id of its parent, so clients with a marker go first.
+        for name, known in sorted(clients.items(), key=lambda item: "marker" not in item[1]):
+            if known["id"] == client and content.find(known.get("marker", "").encode()) >= 0:
+                return name, version
+    return client, version
+
+
+def compare_client(old, new, clients, accepted=()):
+    """Return `(notes, problems, inventory)` for a move from `(client, version)` to another."""
+    notes, problems, inventory = [], [], {}
+    for what, before, after in zip(("client", "version"), old, new, strict=True):
+        if before == after:
+            continue
+        if what in accepted:
+            notes.append(f"{what}: {before} -> {after} (accepted)")
+            continue
+        problems.append(f"{what}: {before} -> {after}")
+        if what == "version":
+            inventory["sv_client_version"] = before
+        elif before in clients:
+            inventory["sv_client"] = before
+    return notes, problems, inventory
+
+
+def environment(pid):
+    """Return the environment a process was started with."""
+    words = pathlib.Path(f"/proc/{pid}/environ").read_text(errors="replace").split("\0")
+    return dict(word.split("=", 1) for word in words if "=" in word)
+
+
+def compare_environment(old, new, accepted=()):
+    """Like `compare`. `new` holds SHA-256 sums; values may be secrets and are never shown."""
+    notes, problems = [], []
+    for name, value in sorted(old.items()):
+        if USUAL_ENVIRONMENT.fullmatch(name) and name not in new:
+            continue
+        if new.get(name) == hashlib.sha256(value.encode()).hexdigest():
+            continue
+        change = f"environment variable {name}: {'another value' if name in new else 'gone'}"
+        if name in accepted:
+            notes.append(f"{change} (accepted)")
+        else:
+            problems.append(f"{change}; its value belongs in sv_environment")
+    return notes, problems, {}
+
+
+def xdp(flags, version):
+    """Take the XDP flags out of `flags` and return them as `sv_xdp`; empty means off."""
+    found = {key: flags.pop(flag) for flag, key in XDP_FLAGS.items() if flag in flags}
+    flags.pop("--no-xdp-zero-copy", None)
+    on_by_default = tuple(map(int, version.split(".")[:2])) >= (4, 2)
+    if flags.pop("--no-xdp", None) is not None or not ("cores" in found or on_by_default):
+        return {}
+    settings = {"cores": found["cores"][0] if "cores" in found else "auto"}
+    if "interface" in found:
+        settings["interface"] = found["interface"][0]
+    if "zero_copy" in found:
+        settings["zero_copy"] = True
+    return settings
+
+
+def compare(old, new, accepted=(), versions=("0.0", "0.0")):
     """Return `(notes, problems, inventory)` for a move from flags `old` to flags `new`."""
-    old = dict(old)
+    old, new = dict(old), dict(new)
     ledger = old["--ledger"][0]
     old.setdefault("--accounts", [f"{ledger}/accounts"])
     old.setdefault("--snapshots", [ledger])
@@ -138,6 +221,17 @@ def compare(old, new, accepted=()):
         inventory.setdefault(name, {})[key] = value
         if name == "sv_tpu":
             inventory[name]["mode"] = "relayer"
+
+    old_xdp, new_xdp = xdp(old, versions[0]), xdp(new, versions[1])
+    if old_xdp != new_xdp:
+        change = (
+            f"XDP: {json.dumps(old_xdp) if old_xdp else 'off'} -> {json.dumps(new_xdp) if new_xdp else 'off'}"
+        )
+        if "xdp" in accepted:
+            notes.append(f"{change} (accepted)")
+        else:
+            problems.append(change)
+            inventory["sv_xdp"] = old_xdp
 
     for flag, values in sorted(old.items()):
         if flag in HANDLED or sorted(new.get(flag, ["?"])) == sorted(values):

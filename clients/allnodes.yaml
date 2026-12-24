@@ -1,0 +1,10 @@
+# https://github.com/allnodes/solana-jito, a Jito fork. It connects to servers of Allnodes, which can
+# change some of its settings while it runs.
+extends: jito
+identify: {id: JitoLabs, marker: SOLANA_ALLNODES_ENDPOINTS_OVERRIDE}
+xdp_over_bonds: true
+release:
+  url: https://github.com/allnodes/solana-jito/releases/download/v{version}-allnodes/solana-jito-v{version}-allnodes.tar.gz
+  default: 4.5.2
+  tested:
+    4.5.2: a01c4583038dc6eff9ae30b952b84e8d209236e2f9927ce5e0a08fd8e2d9addb

@@ -1,0 +1,38 @@
+---
+- name: Read the ring sizes
+  ansible.builtin.command: "ethtool -g {{ sv_xdp_interface }}"
+  register: sv_rings
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  vars: &interface
+    sv_xdp_interface: "{{ sv_plan.xdp.interface | default(ansible_facts.default_ipv4.interface | default('none'), true) }}"
+
+- name: Check the network card
+  ansible.builtin.assert:
+    that: item.ok
+    fail_msg: "{{ item.problem }}"
+    quiet: true
+  loop:
+    - ok: "{{ sv_nic | length > 0 }}"
+      problem: "sv_xdp: this host has no network interface {{ sv_xdp_interface }}."
+    - ok: "{{ not sv_zero_copy or sv_nic.type | default('') != 'bonding' or sv_plan.xdp.over_bonds }}"
+      problem: >-
+        sv_xdp: {{ sv_xdp_interface }} is a bond, zero-copy needs a physical interface. Set sv_xdp.interface to one of
+        {{ sv_nic.slaves | default([]) | join(', ') }}.
+    - ok: "{{ not sv_zero_copy or sv_nic.module | default('') not in sv_no_zero_copy_drivers }}"
+      problem: "sv_xdp: zero-copy does not work with the driver {{ sv_nic.module | default('') }}, remove sv_xdp.zero_copy."
+    - ok: "{{ not sv_zero_copy or sv_odd_rings | length == 0 }}"
+      problem: >-
+        sv_xdp: zero-copy needs ring sizes that are powers of two, {{ sv_xdp_interface }} has {{ sv_odd_rings | join(' and ') }}.
+        Change them with `ethtool -G {{ sv_xdp_interface }} rx <size> tx <size>`, which can interrupt the network for a moment.
+  loop_control:
+    label: "{{ item.problem if not item.ok else 'ok' }}"
+  vars:
+    <<: *interface
+    sv_nic: "{{ ansible_facts[sv_xdp_interface | replace('-', '_')] | default({}) }}"
+    sv_zero_copy: "{{ sv_plan.xdp.zero_copy | default(false) }}"
+    sv_current_rings: "{{ sv_rings.stdout | default('') | regex_replace('(?s).*Current hardware settings:', '') }}"
+    sv_odd_rings: >-
+      {{ sv_current_rings | regex_findall('(?:RX|TX):\s*([0-9]+)') | map('int')
+      | reject('in', [0, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768]) | list }}

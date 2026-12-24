@@ -14,6 +14,9 @@ argv = sys.argv[1:]
 if argv == ["--help"]:
     print(FLAGS)
     sys.exit()
+if argv == ["--version"]:
+    print("agave-validator 4.5.1 (src:00000000; feat:1, client:JitoLabs)")
+    sys.exit()
 
 
 def value(flag):

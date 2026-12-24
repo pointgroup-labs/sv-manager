@@ -1,5 +1,5 @@
 #!/bin/bash
-# One scenario against a systemd container with a stub validator: lifecycle, restart, migrate, sidecar or host.
+# One scenario against a systemd container with a stub validator: lifecycle, activate, restart, migrate, settings, sidecar or host.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 scenario=$1
@@ -112,7 +112,11 @@ sv deploy "-e stub=2" || fail "deploy of a new version"
 expect "deploy leaves the validator running" "$(main_pid)" "$pid"
 on kill -9 "$pid"; sleep 3
 expect "a crash restarts the old version" "$(running_version)" 1
+}
 
+activate() {
+sv deploy || fail deploy
+sv deploy "-e stub=2" || fail "deploy of a new version"
 on touch /tmp/votes-elsewhere
 sv activate && fail "activated while voting elsewhere"
 grep -q 'voting on another node' "$work/out" || fail "refusal names the reason"
@@ -175,6 +179,7 @@ on mkdir -p /mnt/ledger /mnt/ramdisk/accounts /mnt/snapshots /home/solana/.secre
 on tar -xzf /srv/v1.tar.gz -C /home/solana --strip-components 1
 docker exec -i "$name" bash -e <<'IN'
 cp /srv/cluster/staked.json /home/solana/.secrets/identity.json
+echo "# SOLANA_ALLNODES_ENDPOINTS_OVERRIDE" >> /home/solana/bin/agave-validator
 cat > /home/solana/start-agave.sh <<'S'
 #!/bin/bash
 PARAMS=(
@@ -212,7 +217,8 @@ grep -q 'make migrate' "$work/out" || fail "refusal names migrate"
 step "deploy refuses a host with another validator"
 
 sv migrate "" DRYRUN=1 && fail "differences were ignored"
-for text in 'sv_ledger_dir: /mnt/ledger' 'commission_bps: ' 'shred-receiver-address: 192.0.2.9:20000' 'no-port-check'; do
+for text in 'sv_ledger_dir: /mnt/ledger' 'commission_bps: ' 'shred-receiver-address: 192.0.2.9:20000' \
+  'no-port-check' 'sv_client: allnodes' 'cores: auto' 'variable METRICS'; do
   grep -q -- "$text" "$work/out" || fail "report shows $text"
 done
 grep -q password "$work/out" && fail "the report shows a secret"
@@ -224,6 +230,9 @@ sv_accounts_dir: /mnt/ramdisk/accounts
 sv_snapshots_dir: /mnt/snapshots
 sv_client_options: {commission_bps: 500}
 sv_flags: {--shred-receiver-address: "192.0.2.9:20000"}
+sv_client: allnodes
+sv_xdp: {cores: auto}
+sv_environment: {METRICS: password}
 sv_migrate_accept: [--no-port-check]
 Y
 sv migrate "-e @$work/legacy.yml" DRYRUN=1 || fail "preview"
@@ -250,11 +259,32 @@ expect "the old service is blocked" "$(on systemctl is-enabled solana-validator 
 sv deploy "-e @$work/legacy.yml" || fail "deploy after migrate"
 grep -Eq 'changed=0 ' "$work/out" || fail "deploy after migrate changed something"
 step "deploy after migrate changes nothing"
+expect "XDP gets its capabilities" "$(on bash -c 'grep CapEff /proc/$(systemctl show -P MainPID sv-validator)/status')" \
+  "$(printf 'CapEff:\t000000c000003000')"
 
 sv migrate-back "-e @$work/legacy.yml" || fail migrate-back
 expect "migrate-back returns to the old service" "$(state)" "active inactive $staked"
 on systemctl start sv-validator && fail "two validators could run"
 expect "and blocks the new one" "$(on systemctl is-enabled sv-validator || true) $(state)" "disabled active inactive $staked"
+}
+
+settings() {
+echo '{"sv_xdp": {"cores": "auto", "interface": "eth9"}}' > "$work/xdp.json"
+sv deploy "-e @$work/xdp.json" && fail "XDP on a missing interface"
+grep -q 'no network interface eth9' "$work/out" || fail "the missing interface is named"
+step "XDP needs an existing interface"
+on bash -c 'printf "#!/bin/sh\necho RX: 8192; echo Current hardware settings:; echo RX: 511; echo TX: 512\n" > /usr/local/sbin/ethtool'
+on chmod +x /usr/local/sbin/ethtool
+echo '{"sv_xdp": {"cores": "auto", "zero_copy": true}}' > "$work/xdp.json"
+sv deploy "-e @$work/xdp.json" && fail "zero-copy with odd rings"
+grep -q 'eth0 has 511\.' "$work/out" || fail "the ring size is named"
+step "zero-copy XDP needs rings that are a power of two"
+
+echo '{"sv_environment": {"TRICKY": "zebra \"b\" \\c $d"}}' > "$work/environment.json"
+sv deploy "-vv --diff -e @$work/environment.json" || fail "deploy with a variable"
+grep -q zebra "$work/out" && fail "the output shows a value"
+expect "the validator gets the exact value of a variable" \
+  "$(on bash -c 'tr "\0" "\n" < /proc/$(systemctl show -P MainPID sv-validator)/environ | grep TRICKY')" 'TRICKY=zebra "b" \c $d'
 }
 
 sidecar() {

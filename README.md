@@ -84,6 +84,19 @@ To advertise another TPU address, whichever builder you use:
 sv_tpu: {mode: custom, address: "192.0.2.20:8004", forwards_address: "192.0.2.20:8005"}
 ```
 
+## Client, XDP and environment
+
+```yaml
+sv_client: allnodes                    # default: jito
+sv_xdp: {cores: 3, zero_copy: true}    # send blocks through XDP; off unless set
+sv_environment: {RUST_LOG: info}       # values never show up in the output
+```
+
+| Client | |
+|---|---|
+| `jito` | [Jito-Solana](https://github.com/jito-foundation/jito-solana) |
+| `allnodes` | [Allnodes' fork of it](https://github.com/allnodes/solana-jito). It connects to servers of Allnodes, which can change some of its settings while it runs |
+
 `sv_flags` adds or overrides any validator flag. `make deploy` refuses flags the installed version does
 not know. All variables are listed in [`roles/*/meta/argument_specs.yml`](roles).
 

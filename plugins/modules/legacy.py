@@ -3,7 +3,6 @@
 
 import json
 import pwd
-import re
 
 DOCUMENTATION = r"""
 module: legacy
@@ -11,6 +10,9 @@ short_description: Find validators that sv-manager does not run
 options:
   argv: {description: Planned command line to compare the running validator with., type: list, elements: str}
   user: {description: User of the new validator., type: str}
+  client: {description: Name and version of the planned client., type: list, elements: str}
+  clients: {description: How to recognise each known client., type: dict}
+  environment: {description: SHA-256 of each planned environment variable., type: dict, default: {}}
   accepted: {description: Flags whose change or loss is intended., type: list, elements: str, default: []}
 author: Point Group Labs (@pointgroup-labs)
 """
@@ -19,6 +21,10 @@ try:
     from ansible.module_utils.basic import AnsibleModule
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.foreign import (
         compare,
+        compare_client,
+        compare_environment,
+        environment,
+        identify,
         parse,
         processes,
         pubkey,
@@ -26,12 +32,21 @@ try:
     )
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.solana import RpcError, rpc
 except ImportError:  # unit tests import the file directly
-    from foreign import compare, parse, processes, pubkey, units
+    from foreign import (
+        compare,
+        compare_client,
+        compare_environment,
+        environment,
+        identify,
+        parse,
+        processes,
+        pubkey,
+        units,
+    )
 
     from solana import RpcError, rpc
 
 NOT_CARRIED = (
-    "Environment",
     "CPUAffinity",
     "ExecStartPre",
     "ExecStartPost",
@@ -45,6 +60,9 @@ def main():
         argument_spec={
             "argv": {"type": "list", "elements": "str"},
             "user": {"type": "str"},
+            "client": {"type": "list", "elements": "str"},
+            "clients": {"type": "dict"},
+            "environment": {"type": "dict", "default": {}},
             "accepted": {"type": "list", "elements": "str", "default": []},
         },
         supports_check_mode=True,
@@ -76,7 +94,21 @@ def main():
     except RpcError as error:
         module.fail_json(msg=f"The running validator does not answer: {error}")
 
-    notes, problems, inventory = compare(flags, parse(module.params["argv"]), module.params["accepted"])
+    accepted, new = module.params["accepted"], tuple(module.params["client"])
+    reported = module.run_command([old["image"], "--version"])[1]
+    client = identify(old["image"], reported, module.params["clients"])
+    if "unknown" in client:
+        module.fail_json(
+            msg=f"Cannot tell which client runs, `{old['program']} --version` says {reported!r}."
+        )
+    results = (
+        compare_client(client, new, module.params["clients"], accepted),
+        compare_environment(environment(old["pid"]), module.params["environment"], accepted),
+        compare(flags, parse(module.params["argv"]), accepted, versions=(client[1], new[1])),
+    )
+    notes = [note for part in results for note in part[0]]
+    problems = [problem for part in results for problem in part[1]]
+    inventory = {name: value for part in results for name, value in part[2].items()}
     user = pwd.getpwuid(old["uid"]).pw_name
     if user != module.params["user"]:
         problems.append(f"user: {user} -> {module.params['user']}")
@@ -84,8 +116,6 @@ def main():
     for name in NOT_CARRIED:
         command = ["systemctl", "show", "--property", name, "--value", old["unit"]]
         value = module.run_command(command)[1].strip()
-        if name == "Environment":  # values may be secrets
-            value = " ".join(re.findall(r"(?:^|\s)\"?(\w+)=", value))
         if value:
             notes.append(f"{old['unit']} has {name} {value}, not carried over")
     module.exit_json(

@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [lifecycle, restart, migrate, sidecar, host]
+        scenario: [lifecycle, activate, restart, migrate, settings, sidecar, host]
         ansible: ["2.18.*", "2.22.*"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,7 +42,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        builder: [native, jito, gravity]
+        include:
+          - {builder: native, client: jito}
+          - {builder: jito, client: jito, xdp: "{cores: auto}"}
+          - {builder: gravity, client: jito}
+          - {builder: native, client: allnodes}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -54,7 +58,7 @@ jobs:
         with:
           path: .sidecar-cache
           key: sidecar-${{ matrix.builder }}-${{ hashFiles('builders/*/builder.yaml', 'roles/release/**') }}
-      - run: tests/e2e/real.sh ${{ matrix.builder }}
+      - run: tests/e2e/real.sh ${{ matrix.builder }} ${{ matrix.client }} "${{ matrix.xdp }}"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: always() && steps.sidecar.outputs.cache-hit != 'true' && hashFiles('.sidecar-cache/*') != ''
         with:

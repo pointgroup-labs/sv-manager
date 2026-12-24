@@ -1,9 +1,9 @@
 #!/bin/bash
-# Sets up the machine it runs on with the real client and the given builder. Only for a disposable x86-64 Ubuntu VM.
+# real.sh <builder> <client> [sv_xdp]: sets up the machine it runs on with the real client. Only for a disposable x86-64 Ubuntu VM.
 set -euo pipefail
 [ "${CI:-}" = true ] || { echo "This changes the firewall and kernel settings of this machine; it runs in CI only."; exit 1; }
 cd "$(dirname "$0")/../.."
-builder=$1
+builder=$1 client=$2 xdp=${3:-}
 work=$(mktemp -d)
 mkdir -p "$work/inventory" "$work/keys/node"
 python3 - "$work/keys/node/identity.json" <<'P'
@@ -34,7 +34,7 @@ case $builder in
   gravity) options='{relay_addrs: ["tcp://192.0.2.1:12000"], connector_core: 2}' ;;
   *) options='{}' ;;
 esac
-printf 'sv_builder: %s\nsv_builder_options: %s\n' "$builder" "$options" > "$work/builder.yml"
+printf 'sv_builder: %s\nsv_builder_options: %s\nsv_client: %s\nsv_xdp: %s\n' "$builder" "$options" "$client" "${xdp:-{\}}" > "$work/builder.yml"
 
 # CI keeps the sidecar's slow build between runs.
 sudo mkdir -p /opt/sv-manager/releases .sidecar-cache
@@ -49,8 +49,24 @@ sv deploy "-e @$work/builder.yml" | tee "$work/second"
 grep -Eq 'changed=0 ' "$work/second" || { echo "FAIL $builder: second deploy changed something"; exit 1; }
 [ "$(restarts)" = 0 ] || { show; echo "FAIL $builder: the validator restarted by itself"; exit 1; }
 
+PYTHONPATH=plugins/module_utils python3 - "$client" /opt/sv-manager/releases/"$client"-*/bin/agave-validator <<'P'
+import subprocess, sys
+from foreign import identify
+from resolver import load_definitions
+clients = {name: d["identify"] for name, d in load_definitions(["clients"], None).items() if "identify" in d}
+version = subprocess.run([sys.argv[2], "--version"], capture_output=True, text=True, check=True).stdout
+found = identify(sys.argv[2], version, clients)
+print(version.strip(), "->", found)
+sys.exit(found[0] != sys.argv[1])
+P
+echo "ok   $client: migrate recognises the real binary"
+if [ -n "$xdp" ]; then
+  sudo grep -m1 'XDP enabled on CPU cores' $log || { show; echo "FAIL $builder: XDP is off"; exit 1; }
+  echo "ok   $builder: the real client starts with XDP"
+fi
+
 # `make restart` stops a voting validator this way; ours is still downloading a snapshot.
-sudo -u solana /opt/sv-manager/releases/jito-*/bin/agave-validator --ledger /srv/solana/ledger exit --force
+sudo -u solana /opt/sv-manager/releases/$client-*/bin/agave-validator --ledger /srv/solana/ledger exit --force
 sleep 5
 [ "$(restarts)" = 1 ] && systemctl is-active sv-validator || { show; echo "FAIL $builder: exit"; exit 1; }
 echo "ok   $builder: the real client exits on request and systemd starts it again"

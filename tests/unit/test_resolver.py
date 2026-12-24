@@ -126,11 +126,45 @@ def test_tpu_modes():
 
 
 def test_operator_flags_replace_add_and_remove():
-    argv = plan(flags={"--rpc-port": 9000, "--no-xdp": None, "--new": True})["argv"]
+    argv = plan(flags={"--rpc-port": 9000, "--only-known-rpc": None, "--new": True})["argv"]
     assert value(argv, "--rpc-port") == "9000"
     assert argv.count("--rpc-port") == 1
-    assert "--no-xdp" not in argv
+    assert "--only-known-rpc" not in argv
     assert "--new" in argv
+
+
+def test_xdp_is_off_until_it_is_configured():
+    result = plan()
+    assert "--no-xdp" in result["argv"] and result["xdp"] is None
+    result = plan(xdp={"cores": "2-3,7", "interface": "eth0", "zero_copy": True})
+    assert "--no-xdp" not in result["argv"] and "--xdp-zero-copy" in result["argv"]
+    assert value(result["argv"], "--xdp-cpu-cores") == "2-3,7"
+    assert value(result["argv"], "--xdp-interface") == "eth0"
+    argv = plan(xdp={"cores": "auto"})["argv"]
+    assert not [word for word in argv if "xdp" in word]
+
+
+def test_xdp_settings_are_checked():
+    assert "cores" in problems(xdp={"zero_copy": True})
+    assert "cores" in problems(xdp={"cores": "2-"})
+    assert "typo" in problems(xdp={"cores": 2, "typo": 1})
+    assert "zero_copy" in problems(xdp={"cores": 2, "zero_copy": "yes"})
+    params = {**NODE["params"], "poh_core": 3}
+    assert "core 3" in problems(params=params, xdp={"cores": "2-4"})
+    assert "sv_xdp" in problems(flags={"--no-xdp": None})
+
+
+def test_allnodes_is_a_jito_client():
+    result = plan(client="allnodes")
+    assert result["release"]["url"].startswith("https://github.com/allnodes/solana-jito/")
+    assert "--tip-payment-program-pubkey" in result["argv"]
+    assert result["clients"]["allnodes"]["id"] == "JitoLabs"
+    assert "agave-base" not in result["clients"]
+
+
+def test_environment_names_and_types():
+    assert "2X" in problems(environment={"names": ["2X"], "not_text": []})
+    assert "FLAG" in problems(environment={"names": ["FLAG"], "not_text": ["FLAG"]})
 
 
 def test_flag_a_builder_forbids_is_rejected():

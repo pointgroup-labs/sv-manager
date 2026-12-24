@@ -10,6 +10,8 @@ sv_client_sha256: ""
 sv_allow_untested: false
 sv_tpu: {mode: own}
 sv_flags: {}
+sv_environment: {}
+sv_xdp: {}
 sv_poh_core:
 sv_resume_staked: true
 sv_catch_up_minutes: 360

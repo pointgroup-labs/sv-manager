@@ -6,6 +6,7 @@ import re
 import yaml
 
 REFERENCE = re.compile(r"\{([a-z_|]+)\}")
+CORES = re.compile(r"\d+(-\d+)?(,\d+(-\d+)?)*")
 MERGED_KEYS = ("clusters", "flags", "options", "tpu_modes")
 
 
@@ -71,14 +72,23 @@ def resolve(node, clients, builders):
         specs = definition.get("options", {})
         params.update(_options(owner, specs, given or {}, problems))
         cores.update({n: params.get(n) for n, spec in specs.items() if spec["type"] == "core"})
+
+    xdp_flags = _xdp(node.get("xdp") or {}, client, params, cores, problems)
     _check_cores(cores, problems)
+    _check_environment(node.get("environment") or {}, problems)
 
     release = _release(node, client_name, client, builder, problems)
     tpu_flags = _tpu(node.get("tpu") or {}, client, builder, params, problems)
 
-    managed = {**client["flags"], **builder.get("flags", {}), **tpu_flags}
+    managed = {**client["flags"], **builder.get("flags", {}), **tpu_flags, **xdp_flags}
     flags = {flag: _render(value, params) for flag, value in managed.items()}
     flags.update(node.get("flags") or {})
+    problems.extend(
+        f"sv_flags: use sv_xdp instead of {flag}"
+        for part in client.get("xdp", {}).values()
+        for flag in part
+        if flag in (node.get("flags") or {})
+    )
     for flag in builder.get("forbidden_flags", []):
         if flags.get(flag) not in (None, False):
             problems.append(f"builder {node['builder']} cannot run with {flag}")
@@ -96,6 +106,10 @@ def resolve(node, clients, builders):
         "builder_dir": builder["dir"],
         "argv": _argv(flags),
         "sidecar": builder.get("sidecar"),
+        "xdp": {**node["xdp"], "over_bonds": client.get("xdp_over_bonds", False)}
+        if node.get("xdp")
+        else None,
+        "clients": {name: d["identify"] for name, d in clients.items() if "identify" in d},
         "params": params,
     }
 
@@ -147,13 +161,52 @@ def _options(owner, specs, given, problems):
 
 def _check_cores(cores, problems):
     owners = {}
-    for name, core in cores.items():
-        if core is not None:
-            owners.setdefault(core, []).append(name)
+    for name, used in cores.items():
+        for core in used if isinstance(used, list) else [used]:
+            if core is not None:
+                owners.setdefault(core, []).append(name)
     problems.extend(
         f"CPU core {core} is assigned to {' and '.join(names)}, each needs its own"
         for core, names in owners.items()
         if len(names) > 1
+    )
+
+
+def _xdp(xdp, client, params, cores, problems):
+    if "xdp" not in client:
+        if xdp:
+            problems.append("sv_xdp is not supported by this client")
+        return {}
+    if not xdp:
+        return client["xdp"]["disabled"]
+    problems.extend(
+        f"sv_xdp.{name} is unknown, choose one of: cores, interface, zero_copy"
+        for name in sorted(set(xdp) - {"cores", "interface", "zero_copy"})
+    )
+    wanted = str(xdp.get("cores", ""))
+    if wanted != "auto":
+        if CORES.fullmatch(wanted):
+            ranges = [[int(end) for end in part.split("-")] for part in wanted.split(",")]
+            cores["sv_xdp.cores"] = [core for r in ranges for core in range(r[0], r[-1] + 1)]
+        if not cores.get("sv_xdp.cores"):
+            problems.append(f"sv_xdp.cores must be CPU cores such as 2 or 2-4,7, or auto, got {wanted!r}")
+    if not isinstance(xdp.get("zero_copy", False), bool):
+        problems.append("sv_xdp.zero_copy must be true or false")
+    params["xdp_cores"] = None if wanted == "auto" else wanted
+    params["xdp_interface"] = xdp.get("interface")
+    params["xdp_zero_copy"] = xdp.get("zero_copy")
+    return client["xdp"]["enabled"]
+
+
+def _check_environment(environment, problems):
+    """Works on names only, so that values never show up in Ansible's output."""
+    problems.extend(
+        f"sv_environment.{name} is not a valid variable name"
+        for name in environment.get("names", [])
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(name))
+    )
+    problems.extend(
+        f"sv_environment.{name} must be text, quote it" for name in environment.get("not_text", [])
     )
 
 

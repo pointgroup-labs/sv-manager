@@ -1,0 +1,4 @@
+# Written by sv-manager from sv_environment
+{% for name, value in sv_environment | dictsort %}
+{{ name }}="{{ value | string | replace('\\', '\\\\') | replace('"', '\\"') }}"
+{% endfor %}

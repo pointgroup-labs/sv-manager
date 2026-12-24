@@ -16,7 +16,9 @@
 
 - name: Name the bundle after its content
   ansible.builtin.set_fact:
-    sv_bundle_id: "{{ (sv_files | to_json(sort_keys=true) | hash('sha256'))[:12] }}"
+    sv_bundle_id: "{{ (sv_files | combine({'environment': sv_environment_file}) | to_json(sort_keys=true) | hash('sha256'))[:12] }}"
+  vars:
+    sv_environment_file: "{{ lookup('ansible.builtin.template', 'environment.j2') }}"
 
 - name: Create the bundle
   ansible.builtin.file:
@@ -34,6 +36,14 @@
   loop: "{{ sv_files | dict2items }}"
   loop_control:
     label: "{{ item.key }}"
+
+- name: Write the environment
+  ansible.builtin.template:
+    src: environment.j2
+    dest: "{{ sv_root }}/bundles/{{ sv_bundle_id }}/environment"
+    group: "{{ sv_user }}"
+    mode: "0640"
+  no_log: true
 
 # Nothing that runs reads `staged`, so a crash still restarts the current bundle.
 - name: Stage the bundle

@@ -15,6 +15,10 @@
       allow_untested: "{{ sv_allow_untested }}"
       tpu: "{{ sv_tpu }}"
       flags: "{{ sv_flags }}"
+      xdp: "{{ sv_xdp }}"
+      environment:
+        names: "{{ sv_environment.keys() | list }}"
+        not_text: "{{ sv_environment | dict2items | rejectattr('value', 'string') | rejectattr('value', 'integer') | map(attribute='key') | list }}"
       params:
         vote_account: "{{ sv_vote_account }}"
         identity_link: "{{ sv_identity_link }}"

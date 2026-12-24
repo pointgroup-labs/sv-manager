@@ -22,5 +22,9 @@ A builder file can hold:
 If the sidecar changes the advertised TPU address, give it a `stop_post` command that restores
 the validator's own. systemd runs it after a crash too.
 
+A client file can also hold `extends`, the client it is based on, and `identify`, how `make migrate`
+recognises it: the `client:` id that `--version` prints, and for a fork with the same id a `marker`,
+a text that only its binary contains.
+
 `make deploy DRYRUN=1` reports mistakes in these files. Add a case to `tests/unit/test_resolver.py` when
 you contribute one.

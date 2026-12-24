@@ -48,8 +48,13 @@ flags:
   --full-rpc-api: true
   --wal-recovery-mode: skip_any_corrupted_record
   --poh-pinned-cpu-core: "{poh_core}"
-  # On by default since Agave 4.2; it needs capabilities the unit does not grant.
-  --no-xdp: true
+# Agave turns XDP on by itself since 4.2, and crashes without the capabilities for it.
+xdp:
+  disabled: {--no-xdp: true}
+  enabled:
+    --xdp-cpu-cores: "{xdp_cores}"
+    --xdp-interface: "{xdp_interface}"
+    --xdp-zero-copy: "{xdp_zero_copy}"
 tpu_modes:
   own: {}
   custom:

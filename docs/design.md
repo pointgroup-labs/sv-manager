@@ -37,7 +37,7 @@ the server. A client version outside the tested list needs `sv_allow_untested: t
 ```
 /opt/sv-manager/
   releases/<client>-<version>/     unpacked release, verified by sha256
-  bundles/<id>/                    start.sh, builder files, plan.json
+  bundles/<id>/                    start.sh, environment, units, builder files
   staged  -> bundles/<id>
   current -> bundles/<id>          the only path systemd runs
 ```
@@ -104,6 +104,6 @@ system, a partition table or a mount.
 
 ## Scope
 
-Stage 1: the `jito` client and the builders `native`, `jito` and `gravity`. Next: BAM, Harmonic,
+Stage 1: the clients `jito` and `allnodes`, and the builders `native`, `jito` and `gravity`. Next: BAM, Harmonic,
 Agave built from source, restart and upgrade with rollback, hotswap, monitoring, Firedancer,
 Rakurai.

@@ -1,4 +1,5 @@
 extends: agave-base
+identify: {id: JitoLabs}
 release:
   url: https://github.com/jito-foundation/jito-solana/releases/download/v{version}-jito/jito-solana-release-v{version}-jito_x86_64-unknown-linux-gnu.tar.bz2
   default: 4.5.2

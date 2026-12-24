@@ -9,11 +9,17 @@ StartLimitIntervalSec=0
 
 [Service]
 User={{ sv_user }}
+EnvironmentFile={{ sv_root }}/current/environment
 ExecStart={{ sv_root }}/current/start.sh
 Restart=always
 RestartSec=1
 LimitNOFILE=1000000
-LimitMEMLOCK=2000000000
+LimitMEMLOCK={{ 'infinity' if sv_plan.xdp else 2000000000 }}
+{% if sv_plan.xdp %}
+# The validator drops these once XDP is set up.
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW CAP_BPF CAP_PERFMON
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_BPF CAP_PERFMON
+{% endif %}
 LogRateLimitIntervalSec=0
 
 [Install]

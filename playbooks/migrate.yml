@@ -16,6 +16,9 @@
       pointgroup.sv_manager.legacy:
         argv: "{{ sv_plan.argv }}"
         user: "{{ sv_user }}"
+        client: ["{{ sv_plan.client }}", "{{ sv_plan.version }}"]
+        clients: "{{ sv_plan.clients }}"
+        environment: "{{ dict(sv_environment.keys() | zip(sv_environment.values() | map('string') | map('hash', 'sha256'))) }}"
         accepted: "{{ sv_migrate_accept | default([]) }}"
       register: sv_legacy
 
@@ -33,7 +36,7 @@
           {% endfor %}
           To keep them, merge this into the host's inventory:
           {{ sv_legacy.inventory | from_json | to_nice_yaml(indent=2) | indent(2, first=true) }}
-          To change or drop a flag on purpose, list it: sv_migrate_accept: ["--flag"]
+          To change or drop something on purpose, list it: sv_migrate_accept: ["--flag", "VARIABLE", "client", "version", "xdp"]
         quiet: true
 
     - name: Refuse a host with more validators

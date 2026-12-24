@@ -1,3 +1,4 @@
 ---
 sv_min_cores: 16
 sv_min_memory_gb: 256
+sv_no_zero_copy_drivers: [bnxt_en, mlx4_en]

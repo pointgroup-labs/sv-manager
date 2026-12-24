@@ -33,3 +33,7 @@
       problem: "After a reboot another validator would start here too: {{ sv_foreign.enabled | join(', ') }}. Disable it with `systemctl disable`."
   loop_control:
     label: "{{ item.problem if not item.ok else 'ok' }}"
+
+- name: Check the network card for XDP
+  ansible.builtin.include_tasks: xdp.yml
+  when: sv_plan.xdp is not none

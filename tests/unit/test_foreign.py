@@ -1,12 +1,27 @@
+import hashlib
 import json
 
 import pytest
-from foreign import compare, parse, processes, pubkey, units
+from foreign import (
+    compare,
+    compare_client,
+    compare_environment,
+    identify,
+    parse,
+    processes,
+    pubkey,
+    units,
+    xdp,
+)
 from handover import judge
 
 from solana import Refused
 
 OLD = {"--ledger": ["/l"], "--accounts": ["/a"], "--snapshots": ["/s"], "--identity": ["/k"]}
+
+
+def digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def test_parse_understands_every_spelling():
@@ -57,6 +72,75 @@ def test_default_directories_count():
 def test_an_unsupported_builder_is_named():
     _, problems, _ = compare({**OLD, "--bam-url": ["x"]}, OLD)
     assert "BAM" in problems[0]
+
+
+CLIENTS = {"jito": {"id": "JitoLabs"}, "fork": {"id": "JitoLabs", "marker": "FORK_MARK"}}
+
+
+@pytest.mark.parametrize(
+    "content, reported, expected",
+    [
+        ("x", "JitoLabs", "jito"),
+        ("x" * 5000 + "FORK_MARK", "JitoLabs", "fork"),
+        ("x", "HarmonicAgave", "HarmonicAgave"),
+    ],
+)
+def test_a_fork_is_told_apart_by_its_marker(tmp_path, content, reported, expected):
+    binary = tmp_path / "agave-validator"
+    binary.write_text(content)
+    version = f"agave-validator 4.5.1 (src:0; feat:1, client:{reported})"
+    assert identify(binary, version, CLIENTS) == (expected, "4.5.1")
+
+
+def test_another_client_or_version_needs_a_decision():
+    assert compare_client(("jito", "4.5.2"), ("jito", "4.5.2"), CLIENTS) == ([], [], {})
+    _, problems, inventory = compare_client(("fork", "4.5.1"), ("jito", "4.5.2"), CLIENTS)
+    assert len(problems) == 2
+    assert inventory == {"sv_client": "fork", "sv_client_version": "4.5.1"}
+    notes, problems, _ = compare_client(("fork", "4.5.1"), ("jito", "4.5.2"), CLIENTS, ["client", "version"])
+    assert len(notes) == 2 and not problems
+
+
+def test_a_client_without_a_file_is_not_suggested():
+    _, problems, inventory = compare_client(("HarmonicAgave", "4.5.2"), ("jito", "4.5.2"), CLIENTS)
+    assert "HarmonicAgave" in problems[0] and not inventory
+
+
+@pytest.mark.parametrize(
+    "argv, version, expected",
+    [
+        ([], "4.5.2", {"cores": "auto"}),
+        ([], "4.1.9", {}),
+        (["--no-xdp"], "4.5.2", {}),
+        (["--no-xdp-zero-copy", "--xdp-cpu-cores", "2"], "4.5.2", {"cores": "2"}),
+        (
+            ["--experimental-retransmit-xdp-cpu-cores", "2", "--experimental-retransmit-xdp-zero-copy"],
+            "4.0.0",
+            {"cores": "2", "zero_copy": True},
+        ),
+    ],
+)
+def test_xdp_is_read_as_what_the_client_does(argv, version, expected):
+    flags = parse(argv)
+    assert xdp(flags, version) == expected
+    assert flags == {}
+
+
+def test_losing_xdp_is_a_problem():
+    _, problems, inventory = compare({**OLD}, {**OLD, "--no-xdp": []}, versions=("4.5.1", "4.5.2"))
+    assert "XDP" in problems[0]
+    assert inventory == {"sv_xdp": {"cores": "auto"}}
+    notes, problems, _ = compare({**OLD}, {**OLD, "--no-xdp": []}, ["xdp"], versions=("4.5.1", "4.5.2"))
+    assert notes and not problems
+
+
+def test_environment_is_compared_without_showing_values():
+    old = {"PATH": "/bin", "RUST_LOG": "info", "TOKEN": "secret", "GONE": "secret"}
+    new = {"RUST_LOG": digest("info"), "TOKEN": digest("other")}
+    notes, problems, _ = compare_environment(old, new)
+    assert not notes and len(problems) == 2 and "secret" not in str(problems)
+    notes, problems, _ = compare_environment(old, new, ["TOKEN", "GONE"])
+    assert len(notes) == 2 and not problems
 
 
 def test_pubkey(tmp_path):

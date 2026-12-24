@@ -22,7 +22,7 @@ test: ## Developers: unit tests
 	pytest -q tests/unit
 
 e2e: $(SV_COLLECTIONS) ## Developers: whole flow in a systemd container
-	$(MAKE) -j5 e2e-migrate e2e-lifecycle e2e-restart e2e-sidecar e2e-host
+	$(MAKE) -j7 e2e-activate e2e-settings e2e-migrate e2e-lifecycle e2e-restart e2e-sidecar e2e-host
 
 e2e-%:
 	tests/e2e/run.sh $*
