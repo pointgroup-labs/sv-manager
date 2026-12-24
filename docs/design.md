@@ -31,7 +31,7 @@ the server. A client version outside the tested list needs `sv_allow_untested: t
 
 ## Bundles
 
-`make setup` never changes what a crash would restart. It writes a new bundle and points
+`make deploy` never changes what a crash would restart. It writes a new bundle and points
 `staged` at it:
 
 ```
@@ -43,12 +43,24 @@ the server. A client version outside the tested list needs `sv_allow_untested: t
 ```
 
 The bundle id is a hash of its content, so an unchanged configuration gives the same bundle.
-`make start` moves `current` to `staged`, and only while the validator is stopped.
+Only a restart moves `current` to `staged`.
+
+## Restart
+
+`make restart` waits for 4000 slots without a leader slot (`sv_restart_idle_slots`), a healthy
+validator and a healthy cluster. The waiting happens on the operator's machine: each attempt is
+one short call, so stopping `make` cancels the restart and nothing on the host acts later. In the
+same call that finds a good moment, the module moves `current` and asks the validator to exit. If
+it refuses, `current` moves back.
+
+A validator without a leader schedule to respect (unstaked, stopped or crash-looping) restarts at
+once. The module refuses when a restart would change who votes: a running unstaked validator that
+would boot staked, or a stopped staked one whose vote account is still moving.
 
 ## Identity
 
-The first start uses an unstaked identity created on the host. `make activate` switches to the
-staked one and refuses unless it can prove that no other node votes with it: the cluster is
+`make deploy` starts a validator only once, the first time. That start uses an unstaked identity created on the host. `make activate` switches to the
+staked one after the validator has caught up, and refuses unless it can prove that no other node votes with it: the cluster is
 advancing, the vote account's last vote is not, and gossip shows the identity nowhere else. A
 failed check counts as "unknown", and unknown means refuse.
 

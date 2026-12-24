@@ -3,15 +3,18 @@
 Turns a clean Ubuntu server into a Solana validator, and operates it afterwards.
 
 ```shell
-make setup    NODE=my-validator   # install and stage; a running validator is not touched
-make start    NODE=my-validator   # start with an unstaked identity and catch up
-make activate NODE=my-validator   # start voting, once it is safe
+make deploy   NODE=my-validator   # install, start unstaked, catch up
+make activate NODE=my-validator   # vote, once caught up and safe
+
+# later: change the version or any setting in the inventory, then
+make deploy   NODE=my-validator   # stage it; the running validator is not touched
+make restart  NODE=my-validator   # apply it in a gap between leader slots
 ```
 
 - **Two validators never vote with one key.** `make activate` refuses unless it can prove that
   no other node uses the identity.
-- **Setup never surprises a running validator.** New versions and flags are staged. They take
-  effect when you start the validator, not when it crashes at night.
+- **A running validator is never surprised.** New versions and flags are staged. They take
+  effect when you run `make restart`, not when the validator crashes at night.
 - **Your disks are safe.** Only devices you list are formatted, and never one that holds data.
 - **Any block builder.** A client or builder is a small data file, and you can keep your own in
   a private repository.
@@ -31,24 +34,25 @@ make install
 cp inventory/example/testnet.yml inventory/testnet.yml   # set the address and vote account
 mkdir -p keys/my-validator
 cp ~/validator-keypair.json keys/my-validator/identity.json
-make check
+make deploy DRYRUN=1   # checks the settings and the server, changes nothing
+make deploy
+make activate          # waits until the validator has caught up
 ```
 
-`make check` changes nothing. When it passes, run `setup`, `start` and `activate`.
 Git ignores `inventory/` and `keys/`.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `make check` | Checks the configuration and the host, changes nothing |
-| `make setup` | Installs and stages; never restarts a running validator |
-| `make start` | Starts the staged bundle |
-| `make activate` | Starts voting, if no other node votes with this identity |
+| `make deploy` | Checks the server, installs and stages. Starts only a validator that never ran, unstaked |
+| `make activate` | Waits until the validator has caught up, then starts voting if no other node votes with this identity |
+| `make restart` | Waits for a gap between leader slots, applies what is staged and checks that the validator is back |
 | `make status` | Shows service, identity, sync, votes and TPU |
 | `make builder-stop` | Stops the block builder's sidecar, keeps the validator |
 
-`NODE=name` picks one host. `ENV=mainnet` switches from testnet, and changes there also need
+`NODE=name` picks a host and is required when the inventory has several; `NODE=all` takes them
+one after another. Every command can be repeated or interrupted. `ENV=mainnet` switches from testnet, and changes there also need
 `CONFIRM=yes`. `DRYRUN=1` shows what would change.
 
 ## Block builders
@@ -76,7 +80,7 @@ To advertise another TPU address, whichever builder you use:
 sv_tpu: {mode: custom, address: "192.0.2.20:8004", forwards_address: "192.0.2.20:8005"}
 ```
 
-`sv_flags` adds or overrides any validator flag. Setup refuses flags the installed version does
+`sv_flags` adds or overrides any validator flag. `make deploy` refuses flags the installed version does
 not know. All variables are listed in [`roles/*/meta/argument_specs.yml`](roles).
 
 ## More

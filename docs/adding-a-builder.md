@@ -22,5 +22,5 @@ A builder file can hold:
 If the sidecar changes the advertised TPU address, give it a `stop_post` command that restores
 the validator's own. systemd runs it after a crash too.
 
-`make check` reports mistakes in these files. Add a case to `tests/unit/test_resolver.py` when
+`make deploy DRYRUN=1` reports mistakes in these files. Add a case to `tests/unit/test_resolver.py` when
 you contribute one.

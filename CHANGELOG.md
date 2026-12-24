@@ -4,6 +4,6 @@
 
 A rewrite. Nothing carries over from v1 automatically; v1 stays at the tag `latest`.
 
-- Set up, start and activate a validator with `make`.
+- `make deploy`, `activate`, `restart` and `status`.
 - Client `jito`; block builders `native`, `jito` and `gravity`. Others are data files.
-- A running validator is never restarted or switched to a new version by `make setup`.
+- A running validator is never restarted or switched to a new version by `make deploy`.
