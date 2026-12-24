@@ -22,7 +22,7 @@
         local_rpc: "http://127.0.0.1:{{ sv_rpc_port }}"
       register: sv_probe
       until: sv_probe.healthy or not sv_probe.active or ansible_check_mode
-      retries: "{{ sv_catch_up_minutes * 6 }}"
+      retries: "{{ sv_catch_up_minutes | int * 6 }}"
       delay: 10
 
     - name: Require a running validator

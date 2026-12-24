@@ -11,14 +11,14 @@
     local_rpc: "http://127.0.0.1:{{ sv_rpc_port }}"
     unit: "{{ sv_unit }}"
   register: sv_probe
-  until: sv_probe.healthy or not sv_wait_healthy or sv_probe.restarts > sv_restarts
+  until: sv_probe.healthy or not sv_wait_healthy or sv_probe.restarts > sv_restarts | int
   retries: 360
   delay: 10
   failed_when: false
 
 - name: Check that it runs
   ansible.builtin.assert:
-    that: sv_probe.active and sv_probe.restarts <= sv_restarts
+    that: sv_probe.active and sv_probe.restarts <= sv_restarts | int
     fail_msg: >-
       The validator keeps crashing. Read its log and `journalctl -u {{ sv_unit }}` on the host. {{ sv_way_back }}
     quiet: true

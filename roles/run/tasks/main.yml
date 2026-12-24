@@ -28,7 +28,7 @@
 
 - name: Refuse a wait that is too long
   ansible.builtin.assert:
-    that: sv_moment.wait_seconds <= sv_restart_wait_minutes * 60
+    that: sv_moment.wait_seconds <= sv_restart_wait_minutes | int * 60
     fail_msg: >-
       Nothing changed: {{ sv_moment.reason }}. Try later, or lower sv_restart_idle_slots
       (now {{ sv_restart_idle_slots }}) or raise sv_restart_wait_minutes (now {{ sv_restart_wait_minutes }}).
@@ -39,7 +39,7 @@
   pointgroup.sv_manager.restart: *restart
   register: sv_restarted
   until: sv_restarted is failed or sv_restarted.restarted
-  retries: "{{ (sv_restart_wait_minutes * 4) | int }}"
+  retries: "{{ sv_restart_wait_minutes | int * 4 }}"
   delay: 15
   when: not ansible_check_mode
 
