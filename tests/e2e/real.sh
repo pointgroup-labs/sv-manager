@@ -22,6 +22,10 @@ all:
       sv_min_cores: 1
       sv_min_memory_gb: 1
 Y
+# The runner has no SSH login; start sshd the way Ubuntu 24.04 does.
+sudo systemctl start ssh.socket
+timeout 5 bash -c 'read -r banner < /dev/tcp/127.0.0.1/22; echo "$banner"'
+
 sv() { make -s "$1" INVENTORY="$work/inventory/testnet.yml" ARGS="${2:-}"; }
 
 for builder in native jito; do
