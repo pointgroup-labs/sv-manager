@@ -14,8 +14,12 @@
         dest: /etc/chrony/chrony.conf
         mode: "0644"
         backup: true
-        validate: chronyd -p -f %s
       notify: Restart chrony
+
+    # AppArmor lets chronyd read only /etc/chrony, so `validate` with its temporary file cannot work.
+    - name: Check the file before chrony restarts
+      ansible.builtin.command: chronyd -p -f /etc/chrony/chrony.conf
+      changed_when: false
 
     # Now, or a failure later in the run would leave the old settings active.
     - name: Apply it
