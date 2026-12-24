@@ -1,0 +1,23 @@
+---
+- name: Look for the release this inventory asks for
+  ansible.builtin.stat:
+    path: "{{ sv_release_dir }}/bin/solana-keygen"
+  register: sv_keygen
+
+- name: Require a deployed release
+  ansible.builtin.assert:
+    that: sv_keygen.stat.exists
+    fail_msg: "{{ sv_plan.client }} {{ sv_plan.version }} is not installed here. Run `make deploy NODE={{ inventory_hostname }}` first."
+    quiet: true
+
+- name: Read the public keys
+  ansible.builtin.command: "{{ sv_release_dir }}/bin/solana-keygen pubkey {{ item }}"
+  loop: ["{{ sv_staked_identity }}", "{{ sv_unstaked_identity }}"]
+  register: sv_pubkeys
+  changed_when: false
+  check_mode: false
+
+- name: Keep the public keys
+  ansible.builtin.set_fact:
+    sv_staked_pubkey: "{{ sv_pubkeys.results[0].stdout }}"
+    sv_unstaked_pubkey: "{{ sv_pubkeys.results[1].stdout }}"

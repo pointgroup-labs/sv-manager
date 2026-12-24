@@ -12,6 +12,7 @@ sv_tpu: {mode: own}
 sv_flags: {}
 sv_poh_core:
 sv_resume_staked: true
+sv_catch_up_minutes: 360
 
 # Where definitions come from; a private repository appends its own directories
 sv_client_paths: ["{{ role_path }}/../../clients"]

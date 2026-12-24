@@ -1,0 +1,13 @@
+---
+- name: Guard mainnet
+  ansible.builtin.import_playbook: confirm.yml
+
+- name: Restart into the staged bundle at a good moment
+  hosts: "{{ sv_hosts | default('all') }}"
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  roles:
+    - plan
+    - run

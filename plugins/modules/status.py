@@ -108,7 +108,8 @@ def main():
     current, staged = link(f"{node['root']}/current"), link(f"{node['root']}/staged")
     lines = [
         f"validator: {unit('sv-validator.service')}",
-        f"bundle: {current}" + ("" if staged == current else f" ({staged} is staged)"),
+        f"bundle: {current}"
+        + ("" if staged == current else f" ({staged} is staged, apply it with `make restart`)"),
         f"after a restart: {link(node['identity_link'])}",
     ]
     if os.path.exists("/etc/systemd/system/sv-builder.service"):

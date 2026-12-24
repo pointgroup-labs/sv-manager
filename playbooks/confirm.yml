@@ -4,6 +4,13 @@
   hosts: "{{ sv_hosts | default('all') }}"
   gather_facts: false
   tasks:
+    - name: Require NODE when there is a choice
+      ansible.builtin.assert:
+        that: ansible_limit is defined or groups['all'] | length == 1
+        fail_msg: "Name the host with NODE=<name>, or NODE=all for every host, one after another: {{ groups['all'] | join(', ') }}."
+        quiet: true
+      run_once: true
+
     - name: Require CONFIRM=yes to change mainnet
       ansible.builtin.assert:
         that: sv_cluster != 'mainnet' or ansible_check_mode or (sv_confirm | default('')) == 'yes'

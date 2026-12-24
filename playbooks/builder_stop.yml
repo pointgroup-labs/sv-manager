@@ -7,7 +7,7 @@
   become: true
   gather_facts: false
   tasks:
-    - name: Stop the sidecar until the next `make start`
+    - name: Stop the sidecar until the next `make restart`
       ansible.builtin.systemd_service:
         name: sv-builder.service
         state: stopped

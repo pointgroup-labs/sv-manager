@@ -1,0 +1,48 @@
+---
+- name: Guard mainnet
+  ansible.builtin.import_playbook: confirm.yml
+
+- name: Install and stage; start only a validator that never ran
+  hosts: "{{ sv_hosts | default('all') }}"
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  roles:
+    - plan
+    - preflight
+  tasks:
+    - name: Look for an earlier deploy
+      ansible.builtin.stat:
+        path: "{{ sv_release_dir }}"
+      register: sv_installed
+
+    - name: Stop the preview here, the next steps need an installed release
+      ansible.builtin.meta: end_host
+      when: ansible_check_mode and not sv_installed.stat.exists
+
+    - name: Set up the host
+      ansible.builtin.include_role:
+        name: "{{ item }}"
+        public: true
+      loop: [host, release, keys, bundle]
+
+    - name: Read the running bundle
+      ansible.builtin.stat:
+        path: "{{ sv_root }}/current"
+      register: sv_current
+
+    # The unstaked identity cannot vote, so the first start needs no decision.
+    - name: Start a new validator
+      ansible.builtin.include_role:
+        name: run
+      vars:
+        sv_wait_healthy: false
+      when: not sv_current.stat.exists and not ansible_check_mode
+
+    - name: Next step
+      ansible.builtin.debug:
+        msg: >-
+          {% if not sv_current.stat.exists %}The validator runs unstaked and catches up. When it should vote:
+          `make activate NODE={{ inventory_hostname }}`.
+          {% elif sv_current.stat.lnk_source | basename == sv_bundle_id %}Nothing new, the validator already uses these settings.
+          {% else %}The update is staged and nothing was restarted. To apply it: `make restart NODE={{ inventory_hostname }}`.{% endif %}
