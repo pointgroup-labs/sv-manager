@@ -40,9 +40,13 @@ sv setup "-e @$work/builder.yml" | tee "$work/second"
 grep -Eq 'changed=0 ' "$work/second" || { echo "FAIL $builder: second setup changed something"; exit 1; }
 
 if [ "$builder" = gravity ]; then
+  # The connector has no config check; reaching the absent validator proves that it accepted the file.
   sidecar=$(echo /opt/sv-manager/releases/builder-gravity-*)
-  "$sidecar" --help
-  echo "ok   gravity: the connector is built and runs"
+  sed -e 's/@OWN_TPU@/192.0.2.1:8009/; s/@OWN_TPU_FORWARDS@/192.0.2.1:8010/' /opt/sv-manager/staged/builder.conf \
+    | sudo -u solana tee /home/solana/connector.toml >/dev/null
+  sudo -u solana timeout 20 "$sidecar" restore-tpu /home/solana/connector.toml 2>&1 | tee "$work/connector" || true
+  grep -qi 'admin' "$work/connector" && ! grep -q 'config' "$work/connector" || { echo "FAIL gravity: configuration"; exit 1; }
+  echo "ok   gravity: the connector is built and accepts its configuration"
 fi
 
 # A rejected flag ends the process at once; a validator that accepted them keeps running.
