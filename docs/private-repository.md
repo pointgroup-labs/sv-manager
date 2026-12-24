@@ -1,0 +1,43 @@
+# Keep your fleet in a private repository
+
+Host addresses, keys and private builders do not belong in a fork of a public repository. Keep
+them in your own, and pull sv-manager in as a pinned dependency:
+
+```
+my-fleet/
+  Makefile
+  requirements.yml
+  inventory/testnet.yml
+  inventory/mainnet.yml
+  keys/<host>/identity.json     # git-ignored
+  builders/<name>/builder.yaml  # optional, your own builders
+```
+
+`requirements.yml`:
+
+```yaml
+collections:
+  - name: https://github.com/pointgroup-labs/sv-manager.git
+    type: git
+    version: <tag or commit>
+```
+
+`Makefile`:
+
+```make
+-include .collections/ansible_collections/pointgroup/sv_manager/sv.mk
+
+install:
+	ansible-galaxy collection install -r requirements.yml -p .collections --force
+```
+
+Run `make install` once, then use the same commands as in the README. To add your own builders,
+set this in the inventory:
+
+```yaml
+sv_builder_paths:
+  - "{{ inventory_dir }}/../builders"
+  - "{{ inventory_dir }}/../.collections/ansible_collections/pointgroup/sv_manager/builders"
+```
+
+Your own playbooks and roles sit next to these files and work with the same inventory.

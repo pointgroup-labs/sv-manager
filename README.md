@@ -1,82 +1,89 @@
-# Solana Validator Manager
+# sv-manager
 
-### Automatically bootstrap a Solana validator node, optimize its performance, and connect the node to a monitoring dashboard
+Turns a clean Ubuntu server into a Solana validator, and operates it afterwards.
 
-[Solana](https://solana.com/) is a fast, secure, and censorship-resistant blockchain providing open infrastructure necessary for global adoption.
+```shell
+make setup    NODE=my-validator   # install and stage; a running validator is not touched
+make start    NODE=my-validator   # start with an unstaked identity and catch up
+make activate NODE=my-validator   # start voting, once it is safe
+```
 
-In order to run, the Solana blockchain requires a decentralized network comprising computing resources to validate transactions as well as storage for ledger redundancy.
+- **Two validators never vote with one key.** `make activate` refuses unless it can prove that
+  no other node uses the identity.
+- **Setup never surprises a running validator.** New versions and flags are staged. They take
+  effect when you start the validator, not when it crashes at night.
+- **Your disks are safe.** Only devices you list are formatted, and never one that holds data.
+- **Any block builder.** A client or builder is a small data file, and you can keep your own in
+  a private repository.
 
-The computer resources are provided by validators who need to maintain high-performance Linux nodes.
+> **Status: alpha.** Version 2 is a rewrite and has not run a production validator yet.
+> Version 1 stays at the tag [`latest`](https://github.com/pointgroup-labs/sv-manager/tree/latest).
 
-There are now two Solana clusters, [Mainnet-Beta](https://explorer.solana.com/)  and [Testnet](https://explorer.solana.com/?cluster=testnet).
+## Quick start
 
-The Mainnet-Beta cluster is maintained by ~700 validators, and the Testnet cluster by ~1700 more validators.
+You need a Mac or Linux machine with Python 3.11+ and `make`, and a server with Ubuntu 22.04
+or newer that you reach over SSH.
 
-Most of the people running these just bootstrap their nodes manually, referring to the Solana docs or similar community guides. Apparently, there are no 2 identical setups across these 2400 validators.
+```shell
+pipx install ansible-core
+git clone https://github.com/pointgroup-labs/sv-manager && cd sv-manager
+make install
+cp inventory/example/testnet.yml inventory/testnet.yml   # set the address and vote account
+mkdir -p keys/my-validator
+cp ~/validator-keypair.json keys/my-validator/identity.json
+make check
+```
 
-As a result, it is virtually impossible to support validators having issues with their nodes and/or help them improve their node, thus contributing to the overall cluster performance.
+`make check` changes nothing. When it passes, run `setup`, `start` and `activate`.
+Git ignores `inventory/` and `keys/`.
 
-What we would like to do is provide a toolkit to help validators bootstrap and maintain their nodes in a uniform, consistent way.
+## Commands
 
-The Ansible scripts we have created for this purpose are a compilation of best practices and community guidelines.
+| Command | What it does |
+|---|---|
+| `make check` | Checks the configuration and the host, changes nothing |
+| `make setup` | Installs and stages; never restarts a running validator |
+| `make start` | Starts the staged bundle |
+| `make activate` | Starts voting, if no other node votes with this identity |
+| `make status` | Shows service, identity, sync, votes and TPU |
+| `make builder-stop` | Stops the block builder's sidecar, keeps the validator |
 
-Please use them, enjoy them, and improve them.
+`NODE=name` picks one host. `ENV=mainnet` switches from testnet, and changes there also need
+`CONFIRM=yes`. `DRYRUN=1` shows what would change.
 
-### Quick Install
+## Block builders
 
-* Log in to your server
-* Create the key pair file (you can also upload it via scp if you prefer):
-  ````shell
-  nano ~/validator-keypair.json
-  ````   
-  Paste your key pair, save the file (ctrl-O) and exit (ctrl-X).
+Set `sv_builder` for a host:
 
+| Builder | Runs | Needs |
+|---|---|---|
+| `native` | The client's own scheduler | |
+| `jito` | Jito block engine | |
+| `gravity` | [Gravity](https://github.com/gravityblocks/gravity-connector) connector as a sidecar | `relay_addrs`, `connector_core` |
 
-  If you have a *vote account* key pair, create the key pair file (or upload it via scp):
-  ````shell
-   nano ~/vote-account-keypair.json
-  ````  
-  Paste your key pair, save the file (ctrl-O) and exit (ctrl-X).
-* Run this command…
+Builder settings go in `sv_builder_options`:
 
-````shell
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/mfactory-lab/sv-manager/latest/install/install_validator.sh)"
-````
-  <img src="docs/launch.gif" width=500>
-…and follow the wizard’s instructions (__enter your own Node name!__):
+```yaml
+sv_builder: gravity
+sv_builder_options:
+  relay_addrs: ["<address from Gravity>"]
+  connector_core: 3
+```
 
-  <img src="docs/wizard.gif" width=500>
+To advertise another TPU address, whichever builder you use:
 
-That's it, you are all set!
+```yaml
+sv_tpu: {mode: custom, address: "192.0.2.20:8004", forwards_address: "192.0.2.20:8005"}
+```
 
-### How to update validator
+`sv_flags` adds or overrides any validator flag. Setup refuses flags the installed version does
+not know. All variables are listed in [`roles/*/meta/argument_specs.yml`](roles).
 
-````shell
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/mfactory-lab/sv-manager/latest/install/update_test_validator_version.sh)" --version 1.14.2
-````
+## More
 
-### how to update monitoring
+- [Keep your fleet in a private repository](docs/private-repository.md)
+- [Add a client or a block builder](docs/adding-a-builder.md)
+- [How it works](docs/design.md)
+- [Contributing](CONTRIBUTING.md)
 
-````shell
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/mfactory-lab/sv-manager/latest/install/update_monitoring.sh)" 
-````
-
-
-### If you want more control over the configuration of your node, please refer to the [advanced technical specifications](docs/advanced.md)
-
-
-## Useful links
-
-* [Solana](https://solana.com/)
-* [Monitoring Dashboard](https://solana.thevalidators.io/)
-* [Validator docs](https://docs.solana.com/running-validator)
-
-## How you can support this project
-
-- Join our Telegram community [t.me/thevalidators](https://t.me/thevalidators)
-- Fork, improve, and promote
-- Stake with [Joogh Validator](https://solanabeach.io/validator/DPmsofVJ1UMRZADgwYAHotJnazMwohHzRHSoomL6Qcao)
-- Donate Sol to [Joogh Validator Identity Account](https://joogh.io) on Solana: 8yjHdsCgx3bp2zEwGiWSMgwpFaCSzfYAHT1vk7KJBqhN
-- Donate BTC: bc1q9vkmfpmk77j2kcsdy2slnv6ld4ahg2g5guysvy
-
-### [Powered by mFactory Team](https://mfactory.tech)
+Licensed under the terms in [LICENSE](LICENSE).
