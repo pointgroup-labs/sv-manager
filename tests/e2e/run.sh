@@ -272,6 +272,8 @@ expect "the old service is blocked" "$(on systemctl is-enabled solana-validator 
 sv deploy "-e @$work/legacy.yml" || fail "deploy after migrate"
 grep -Eq 'changed=0 ' "$work/out" || fail "deploy after migrate changed something"
 step "deploy after migrate changes nothing"
+on grep -q '^pool time.cloudflare.com' /etc/chrony/chrony.conf || fail "chrony follows the builder"
+step "chrony gets the settings of the builder"
 expect "XDP gets its capabilities" "$(on bash -c 'grep CapEff /proc/$(systemctl show -P MainPID sv-validator)/status')" \
   "$(printf 'CapEff:\t000000c000003000')"
 

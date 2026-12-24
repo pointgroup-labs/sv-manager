@@ -16,6 +16,7 @@ A builder file can hold:
 | `options` | Settings for `sv_builder_options`: `type`, `required`, `default`, `min`, `max`, `choices` |
 | `clusters` | Values that differ between testnet and mainnet |
 | `flags` | Validator flags; `"{name}"` takes an option or cluster value, `true` is a bare flag |
+| `chrony` | Time settings the builder asks for, a file that replaces `/etc/chrony/chrony.conf` (a backup is kept) |
 | `forbidden_flags` | Flags that must not be set with this builder |
 | `tpu_modes` | Allowed values of `sv_tpu.mode` |
 | `sidecar` | The process to run next to the validator: `source` to build or `binary` in the client's release, `config`, `flags`, start and stop commands |

@@ -70,6 +70,7 @@ if [ "$builder" = harmonic ]; then
   sleep 5
   sudo journalctl --no-pager -u sv-builder | tail -20
   [ "$(systemctl show --property NRestarts --value sv-builder)" = 0 ] && systemctl is-active sv-builder || { echo "FAIL harmonic: scheduler"; exit 1; }
+  systemctl is-active chrony && grep cloudflare /etc/chrony/chrony.conf || { echo "FAIL harmonic: chrony"; exit 1; }
   echo "ok   harmonic: the real scheduler accepts its flags and keeps running"
 fi
 

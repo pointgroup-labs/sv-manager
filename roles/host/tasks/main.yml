@@ -5,6 +5,22 @@
     update_cache: true
     cache_valid_time: 3600
 
+- name: Set the clock the way the builder asks for
+  when: sv_plan.chrony is not none
+  block:
+    - name: Configure chrony
+      ansible.builtin.copy:
+        src: "{{ sv_plan.builder_dir }}/{{ sv_plan.chrony }}"
+        dest: /etc/chrony/chrony.conf
+        mode: "0644"
+        backup: true
+        validate: chronyd -p -f %s
+      notify: Restart chrony
+
+    # Now, or a failure later in the run would leave the old settings active.
+    - name: Apply it
+      ansible.builtin.meta: flush_handlers
+
 - name: Create the validator user
   ansible.builtin.user:
     name: "{{ sv_user }}"

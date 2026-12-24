@@ -23,6 +23,7 @@ clusters:
 flags:
   --enable-scheduler-bindings: true
   --shred-receiver-address: "{shred_receiver}"
+chrony: chrony.conf
 forbidden_flags: [--bam-url]
 sidecar:
   # The validator restores its own TPU when the scheduler goes away.

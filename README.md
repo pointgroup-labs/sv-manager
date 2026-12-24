@@ -68,7 +68,7 @@ Set `sv_builder` for a host:
 | `native` | The client's own scheduler | |
 | `jito` | Jito block engine | |
 | `gravity` | [Gravity](https://github.com/gravityblocks/gravity-connector) connector as a sidecar | `relay_addrs`, `connector_core` |
-| `harmonic` | [Harmonic](https://docs.harmonic.gg) scheduler as a sidecar | `region`; Harmonic must allow your identity first |
+| `harmonic` | [Harmonic](https://docs.harmonic.gg) scheduler as a sidecar | `region`; Harmonic must allow your identity first. Sets chrony up the way Harmonic recommends |
 
 Builder settings go in `sv_builder_options`:
 

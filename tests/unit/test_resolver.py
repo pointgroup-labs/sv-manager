@@ -174,6 +174,7 @@ def test_harmonic_takes_everything_from_its_region():
     argv = result["sidecar"]["argv"]
     assert value(argv, "--block-engine-url") == "https://testnet.be.harmonic.gg"
     assert (value(argv, "--strategy"), value(argv, "--num-workers")) == ("fba", "8")
+    assert result["chrony"] == "chrony.conf" and plan()["chrony"] is None
     assert result["sidecar_processes"] == {"harmonic-scheduler": "harmonic"}
     argv = plan(builder="harmonic", cluster="mainnet", builder_options={"region": "fra"})["sidecar"]["argv"]
     assert value(argv, "--remote-tpu-url") == "https://fra.tpu.harmonic.gg"

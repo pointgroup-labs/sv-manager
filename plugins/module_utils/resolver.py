@@ -108,6 +108,7 @@ def resolve(node, clients, builders):
         "builder": node["builder"],
         "builder_dir": builder["dir"],
         "argv": _argv(flags),
+        "chrony": builder.get("chrony"),
         "sidecar": _sidecar(builder, params),
         "sidecar_processes": {
             pathlib.Path(d["sidecar"]["binary"]).name: name
