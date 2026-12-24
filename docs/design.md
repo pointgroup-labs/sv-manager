@@ -5,7 +5,7 @@ It is an Ansible collection, `pointgroup.sv_manager`, driven by `make`.
 
 ## Configuration
 
-A host needs an address, a cluster and a block builder. Everything else has a default.
+A host needs an address, a cluster and a vote account. Everything else has a default.
 
 ```yaml
 my-validator:
@@ -26,8 +26,9 @@ repository adds its own without a fork. A builder names its default client; `sv_
 `sv_client_version` override it.
 
 The resolver (`plugins/module_utils/resolver.py`) turns these files and the host's variables
-into one plan: release, flags, sidecar. It rejects a bad combination before anything changes on
-the server. A client version outside the tested list needs `sv_allow_untested: true`.
+into one plan: release, flags, sidecar. It rejects a bad combination, a misspelled `sv_` variable or a
+mistake in a data file before anything changes on the server. A client version outside the tested
+list needs `sv_allow_untested: true`.
 
 ## Bundles
 
@@ -36,7 +37,7 @@ the server. A client version outside the tested list needs `sv_allow_untested: t
 
 ```
 /opt/sv-manager/
-  releases/<client>-<version>/     unpacked release, verified by sha256
+  releases/<client>-<version>-<sha>/  unpacked release, verified by sha256
   bundles/<id>/                    start.sh, environment, units, builder files
   staged  -> bundles/<id>
   current -> bundles/<id>          the only path systemd runs
@@ -67,13 +68,19 @@ refuses a host where another validator runs or would start at boot.
 
 ## Identity
 
-`make deploy` starts a validator only once, the first time. That start uses an unstaked identity created on the host. `make activate` switches to the
-staked one after the validator has caught up, and refuses unless it can prove that no other node votes with it: the cluster is
-advancing, the vote account's last vote is not, and gossip shows the identity nowhere else. A
-failed check counts as "unknown", and unknown means refuse.
+`make deploy` starts a validator only once, the first time. That start uses an unstaked identity
+created on the host. `make activate` switches to the staked one after the validator has caught
+up, and refuses unless it can prove that no other node votes with it: the cluster is advancing,
+the vote account's last vote is not, and gossip shows the identity nowhere else. A failed check
+counts as "unknown", and unknown means refuse.
 
 After activation a restart keeps the staked identity, because a lone validator should recover
-from a crash without help. Set `sv_resume_staked: false` for hosts that belong to a failover pair.
+from a crash without help. Set `sv_resume_staked: false` for hosts that belong to a failover pair;
+`make deploy` then makes them boot unstaked.
+
+`make deploy` never exchanges the identity on a host for another one, unless `sv_replace_identity`
+says so. Ubuntu's `needrestart` is told to leave the validator alone, as it would restart it after a
+library update.
 
 ## Builders with a sidecar
 
@@ -96,7 +103,7 @@ system, a partition table or a mount.
 
 ## Tests
 
-- Unit tests cover the resolver and the activation checks.
+- Unit tests cover the resolver and the decisions of activation, restart, migration and status.
 - A systemd container with a stub validator runs the whole flow, twice, and expects no change
   the second time.
 - On an x86-64 runner, the real client binary must accept the rendered flags.
@@ -105,6 +112,5 @@ system, a partition table or a mount.
 ## Scope
 
 Stage 1: the clients `jito`, `allnodes-jito` and `allnodes-harmonic`, and the builders
-`native`, `jito`, `gravity` and `harmonic`. Next: BAM,
-Agave built from source, restart and upgrade with rollback, hotswap, monitoring, Firedancer,
-Rakurai.
+`native`, `jito`, `gravity` and `harmonic`. Next: BAM, Agave built from source, hotswap,
+monitoring, Firedancer, Rakurai.

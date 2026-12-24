@@ -28,5 +28,5 @@ A client file can also hold `forbidden_flags`, `extends`, the client it is based
 recognises it: the `client:` id that `--version` prints, and for a fork with the same id a `marker`,
 a text that only its binary contains.
 
-`make deploy DRYRUN=1` reports mistakes in these files. Add a case to `tests/unit/test_resolver.py` when
-you contribute one.
+`make deploy DRYRUN=1` reports mistakes in these files, such as an unknown key or name. Add a case
+to `tests/unit/test_resolver.py` when you contribute one.

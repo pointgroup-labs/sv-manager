@@ -33,7 +33,10 @@ If systemd cannot start the new service, the old one starts again.
 make migrate-back NODE=my-validator
 ```
 
-This works also when the new validator keeps crashing. The old service and its files are never
+Repeating either command is safe. If `make migrate` was interrupted while it switched, `make migrate-back`
+starts the old service again.
+
+Going back also works when the new validator keeps crashing. The old service and its files are never
 deleted. Going back to an older client version can fail if that version cannot read the ledger.
 
 ## Limits

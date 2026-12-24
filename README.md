@@ -24,12 +24,15 @@ make restart  NODE=my-validator   # apply it in a gap between leader slots
 
 ## Quick start
 
-You need a Mac or Linux machine with Python 3.11+ and `make`, and a server with Ubuntu 22.04
-or newer that you reach over SSH.
+You need:
+
+- a Mac or Linux machine with Python 3.11+ and `make`;
+- a server you reach over SSH: Ubuntu 22.04 or newer, x86-64, 16 threads and 256 GB of memory or more;
+- a vote account that belongs to the validator's identity.
 
 ```shell
 pipx install ansible-core
-git clone https://github.com/pointgroup-labs/sv-manager && cd sv-manager
+git clone -b v2 https://github.com/pointgroup-labs/sv-manager && cd sv-manager
 make install
 cp inventory/example/testnet.yml inventory/testnet.yml   # set the address and vote account
 mkdir -p keys/my-validator
@@ -40,6 +43,14 @@ make activate          # waits until the validator has caught up
 ```
 
 Git ignores `inventory/` and `keys/`.
+
+`make deploy` changes the server:
+
+- It turns the firewall on and leaves only SSH and the validator's ports open. Set `sv_firewall: false` to
+  manage it yourself.
+- It keeps the ledger, accounts and snapshots in `/mnt/solana`. Without `sv_disks` that is the disk
+  mounted there, or the root disk.
+- It sets the commission on Jito tips to 8 %. Change it with `sv_client_options: {commission_bps: 800}`.
 
 Already running a validator? [Take it over](docs/migrating.md) with `make migrate`.
 
@@ -56,8 +67,8 @@ Already running a validator? [Take it over](docs/migrating.md) with `make migrat
 | `make builder-stop` | Stops the block builder's sidecar, keeps the validator |
 
 `NODE=name` picks a host and is required when the inventory has several; `NODE=all` takes them
-one after another. Every command can be repeated or interrupted. `ENV=mainnet` switches from testnet, and changes there also need
-`CONFIRM=yes`. `DRYRUN=1` shows what would change.
+one after another. Every command can be repeated. `ENV=mainnet` switches from testnet, and
+changes there also need `CONFIRM=yes`. `DRYRUN=1` shows what would change.
 
 ## Block builders
 
@@ -113,4 +124,4 @@ not know. All variables are listed in [`roles/*/meta/argument_specs.yml`](roles)
 - [How it works](docs/design.md)
 - [Contributing](CONTRIBUTING.md)
 
-Licensed under the terms in [LICENSE](LICENSE).
+Licensed under [Apache-2.0](LICENSE). Report vulnerabilities [privately](SECURITY.md).

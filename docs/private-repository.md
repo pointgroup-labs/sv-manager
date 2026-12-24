@@ -6,6 +6,7 @@ them in your own, and pull sv-manager in as a pinned dependency:
 ```
 my-fleet/
   Makefile
+  ansible.cfg
   requirements.yml
   inventory/testnet.yml
   inventory/mainnet.yml
@@ -31,8 +32,19 @@ install:
 	ansible-galaxy collection install -r requirements.yml -p .collections --force
 ```
 
-Run `make install` once, then use the same commands as in the README. To add your own builders,
-set this in the inventory:
+`ansible.cfg`, without which a login user other than root cannot act as the validator's user:
+
+```ini
+[defaults]
+interpreter_python = /usr/bin/python3
+result_format = yaml
+
+[ssh_connection]
+pipelining = true
+```
+
+Start the inventory from the [example](../inventory/example/testnet.yml). Run `make install` once,
+then use the same commands as in the README. To add your own builders, set this in the inventory:
 
 ```yaml
 sv_builder_paths:
@@ -40,4 +52,5 @@ sv_builder_paths:
   - "{{ inventory_dir }}/../.collections/ansible_collections/pointgroup/sv_manager/builders"
 ```
 
-Your own playbooks and roles sit next to these files and work with the same inventory.
+Your own playbooks and roles sit next to these files and work with the same inventory. The prefix `sv_`
+is reserved: a variable that sv-manager does not know is reported as a mistake.

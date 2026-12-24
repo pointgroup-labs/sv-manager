@@ -9,8 +9,8 @@ make install EXTRA_COLLECTIONS=community.docker
 make lint test e2e
 ```
 
-`make e2e` runs three scenarios in parallel, each in its own systemd container with a stub
-validator. `tests/e2e/run.sh lifecycle` runs one of them.
+`make e2e` runs every scenario in its own systemd container with a stub validator, four at a time.
+`tests/e2e/run.sh lifecycle` runs one of them, `UBUNTU=2204` picks the older Ubuntu.
 
 - Start a change to the resolver or the activation checks with a failing unit test.
 - Keep client and builder names out of the roles; they belong in the data files.
