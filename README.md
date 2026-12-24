@@ -66,7 +66,7 @@ Builder settings go in `sv_builder_options`:
 ```yaml
 sv_builder: gravity
 sv_builder_options:
-  relay_addrs: ["<address from Gravity>"]
+  relay_addrs: ["tcp://<host>:<port>"]
   connector_core: 3
 ```
 

@@ -30,7 +30,7 @@ timeout 5 bash -c 'read -r banner < /dev/tcp/127.0.0.1/22; echo "$banner"'
 sv() { make -s "$1" INVENTORY="$work/inventory/testnet.yml" ARGS="${2:-}"; }
 
 case $builder in
-  gravity) options='{relay_addrs: ["192.0.2.1:11228"], connector_core: 2}' ;;
+  gravity) options='{relay_addrs: ["tcp://192.0.2.1:12000"], connector_core: 2}' ;;
   *) options='{}' ;;
 esac
 printf 'sv_builder: %s\nsv_builder_options: %s\n' "$builder" "$options" > "$work/builder.yml"
