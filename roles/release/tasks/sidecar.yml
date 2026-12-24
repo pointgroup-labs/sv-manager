@@ -40,15 +40,17 @@
       become_user: "{{ sv_user }}"
 
     # Idle priority: a validator may be running on this host.
+    # Clean environment: sudo can pass on XDG_CONFIG_HOME or RUSTFLAGS of the login user.
     - name: Compile
       ansible.builtin.command:
-        cmd: "nice -n 19 ionice -c 3 {{ sv_plan.sidecar.source.build }}"
+        cmd: >-
+          env --ignore-environment HOME=/home/{{ sv_user }}
+          PATH=/home/{{ sv_user }}/.cargo/bin:/usr/local/bin:/usr/bin:/bin
+          nice -n 19 ionice -c 3 {{ sv_plan.sidecar.source.build }}
         chdir: "{{ sv_build_dir }}"
         creates: "{{ sv_build_dir }}/{{ sv_plan.sidecar.source.artifact }}"
       become: true
       become_user: "{{ sv_user }}"
-      environment:
-        PATH: "/home/{{ sv_user }}/.cargo/bin:/usr/local/bin:/usr/bin:/bin"
 
     - name: Install the sidecar
       ansible.builtin.copy:
