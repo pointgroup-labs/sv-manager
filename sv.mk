@@ -2,8 +2,9 @@
 ENV ?= testnet
 INVENTORY ?= inventory/$(ENV).yml
 SV_COLLECTIONS ?= .collections
+SV_EXAMPLE = https://github.com/pointgroup-labs/sv-manager/blob/v2/inventory/example/testnet.yml
 
-sv_play = $(if $(wildcard $(INVENTORY)),,$(error $(INVENTORY) not found, copy inventory/example/$(ENV).yml)) \
+sv_play = $(if $(wildcard $(INVENTORY)),,$(error $(INVENTORY) not found. Start from $(SV_EXAMPLE))) \
 	ANSIBLE_COLLECTIONS_PATH="$(SV_COLLECTIONS)" ansible-playbook -i $(INVENTORY) \
 	$(if $(NODE),--limit $(NODE)) $(if $(DRYRUN),--check --diff) \
 	$(if $(CONFIRM),-e sv_confirm=$(CONFIRM)) $(ARGS) pointgroup.sv_manager.$(1)
@@ -34,6 +35,6 @@ builder-stop: ## Stop the block builder's sidecar, keep the validator
 help: ## List commands
 	@echo "make <command> [ENV=testnet|mainnet] [NODE=name|all] [DRYRUN=1] [CONFIRM=yes]"
 	@echo
-	@awk -F ':.*## ' '/^[a-z-]+:.*## /{printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## /{printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 .DEFAULT_GOAL := help

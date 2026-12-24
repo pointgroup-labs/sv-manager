@@ -1,0 +1,4 @@
+---
+collections:
+  - {name: ansible.posix, version: ">=1.6.0"}
+  - {name: community.general, version: ">=10.0.0"}

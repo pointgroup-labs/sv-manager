@@ -1,6 +1,6 @@
-ansible-core>=2.18
-ansible-lint
-docker
-pytest
-requests
-ruff
+ansible-core==2.22.1
+ansible-lint==26.11.1
+docker==7.2.0
+pytest==9.2.0
+requests==2.34.2
+ruff==0.17.8
