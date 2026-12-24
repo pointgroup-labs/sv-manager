@@ -5,6 +5,7 @@ import json
 import os
 import pathlib
 import signal
+import subprocess
 import sys
 import time
 
@@ -24,7 +25,8 @@ running = ledger / "running-identity"
 
 
 def pubkey(path):
-    return json.loads(pathlib.Path(path).read_text())["pubkey"]
+    keygen = pathlib.Path(__file__).with_name("solana-keygen")
+    return subprocess.run([keygen, "pubkey", path], check=True, capture_output=True, text=True).stdout.strip()
 
 
 if "contact-info" in argv:

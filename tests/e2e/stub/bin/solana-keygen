@@ -3,7 +3,13 @@ import json
 import pathlib
 import sys
 
+ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
 if sys.argv[1] == "pubkey":
-    print(json.loads(pathlib.Path(sys.argv[2]).read_text())["pubkey"])
+    number, text = int.from_bytes(bytes(json.loads(pathlib.Path(sys.argv[2]).read_text())[32:]), "big"), ""
+    while number:
+        number, digit = divmod(number, 58)
+        text = ALPHABET[digit] + text
+    print(text)
 else:
-    pathlib.Path(sys.argv[-1]).write_text('{"pubkey": "UnstakedPubkey"}')
+    pathlib.Path(sys.argv[-1]).write_text(json.dumps([2] * 64))

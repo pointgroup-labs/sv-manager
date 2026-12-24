@@ -1,8 +1,11 @@
 #!/bin/bash
-# One scenario against a systemd container with a stub validator: lifecycle, restart, sidecar or host.
+# One scenario against a systemd container with a stub validator: lifecycle, restart, migrate, sidecar or host.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 scenario=$1
+# Public keys of the stub keypairs [1]*64 and [2]*64.
+staked=4vJ9JU1bJJE96FWSJKvHsmmFADCg4gpZQff4P3bkLKi
+unstaked=8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR
 name=sv-e2e-$scenario-$$
 work=$(mktemp -d)
 cleanup() {
@@ -39,14 +42,14 @@ chmod +x sidecar.sh && git add . && git -c user.name=t -c user.email=t@t commit 
 # The cluster's own RPC, which outlives the validator. Its name differs, so preflight ignores it.
 mkdir /srv/cluster && cd /srv/cluster && tar -xzf /srv/v1.tar.gz --strip-components 2 release/bin
 mv agave-validator cluster-rpc
-echo '{"pubkey": "SomeoneElse"}' > other.json && echo '{"pubkey": "StakedPubkey"}' > staked.json
+python3 -c 'print([3] * 64)' > other.json && python3 -c 'print([1] * 64)' > staked.json
 systemd-run --quiet --unit cluster-rpc /srv/cluster/cluster-rpc --ledger /srv/cluster --identity /srv/cluster/other.json \
   --authorized-voter /srv/cluster/staked.json --vote-account VoteAccount --rpc-port 8900
 chmod -R a+rX /srv && git config --system --add safe.directory '*'
 IN
 
 mkdir -p "$work/keys/node" "$work/inventory"
-echo '{"pubkey": "StakedPubkey"}' > "$work/keys/node/identity.json"
+python3 -c 'print([1] * 64)' > "$work/keys/node/identity.json"
 cat > "$work/inventory/testnet.yml" <<Y
 all:
   hosts:
@@ -99,7 +102,7 @@ sv deploy && fail "a start that systemd refused was called a success"
 on rm -r /etc/systemd/system/sv-validator.service.d
 sv deploy || fail deploy
 expect "deploy repeats a first start that failed" "$(on systemctl is-active sv-validator)" active
-expect "deploy starts a new validator unstaked" "$(identity)" UnstakedPubkey
+expect "deploy starts a new validator unstaked" "$(identity)" "$unstaked"
 sv deploy || fail "second deploy"
 grep -Eq 'changed=0 ' "$work/out" || fail "second deploy changed something"
 step "second deploy changes nothing"
@@ -113,14 +116,14 @@ expect "a crash restarts the old version" "$(running_version)" 1
 on touch /tmp/votes-elsewhere
 sv activate && fail "activated while voting elsewhere"
 grep -q 'voting on another node' "$work/out" || fail "refusal names the reason"
-expect "a voting identity is not activated" "$(identity)" UnstakedPubkey
+expect "a voting identity is not activated" "$(identity)" "$unstaked"
 on rm /tmp/votes-elsewhere
 sv activate || fail activate
-expect activate "$(identity)" StakedPubkey
+expect activate "$(identity)" "$staked"
 on systemctl kill -s KILL sv-validator; sleep 3
-expect "a crash keeps the staked identity" "$(identity)" StakedPubkey
+expect "a crash keeps the staked identity" "$(identity)" "$staked"
 sv status || fail status
-grep -q 'StakedPubkey (staked)' "$work/out" || fail "status shows the role"
+grep -q "$staked (staked)" "$work/out" || fail "status shows the role"
 grep -q 'apply it with `make restart`' "$work/out" || fail "status shows the staged version"
 step status
 }
@@ -143,26 +146,113 @@ sleep 25
 expect "waiting does not switch the version" "$(on readlink /opt/sv-manager/current) $(main_pid)" "$(cat "$work/before") $pid"
 on rm /tmp/leader-slots
 wait "$waiting" || fail "restart after the wait"
-expect "and restarts when the gap comes" "$(running_version) $(identity)" "2 StakedPubkey"
+expect "and restarts when the gap comes" "$(running_version) $(identity)" "2 $staked"
 expect "through the validator's own exit" "$(on cat /mnt/solana/ledger/exits)" exit
 
 on systemctl stop sv-validator
 sv restart "-e stub=2" || fail "restart of a stopped validator"
-expect "a stopped validator is started" "$(identity)" StakedPubkey
+expect "a stopped validator is started" "$(identity)" "$staked"
 
 on ln -sfn /etc/sv-manager/keys/staked.json /etc/sv-manager/keys/identity.json
-on bash -c 'printf UnstakedPubkey > /mnt/solana/ledger/running-identity'
+on bash -c "printf $unstaked > /mnt/solana/ledger/running-identity"
 pid=$(main_pid)
 sv restart "-e stub=2" && fail "a restart would have started voting"
 grep -q 'would make it vote' "$work/out" || fail "refusal explains the identity"
 expect "a restart never starts voting by surprise" "$(main_pid)" "$pid"
-on bash -c 'printf StakedPubkey > /mnt/solana/ledger/running-identity'
+on bash -c "printf $staked > /mnt/solana/ledger/running-identity"
 
 on touch /mnt/solana/ledger/crash
 sv restart "-e stub=2" && fail "a crash loop was called a success"
 grep -q 'keeps crashing' "$work/out" || fail "crash loop is named"
 step "a crash loop is reported"
 on rm /mnt/solana/ledger/crash; sleep 3
+}
+
+# A validator set up by v1 or by hand: a start script, other directories, the staked key at boot.
+migrate() {
+on useradd --create-home --shell /bin/bash solana
+on mkdir -p /mnt/ledger /mnt/ramdisk/accounts /mnt/snapshots /home/solana/.secrets
+on tar -xzf /srv/v1.tar.gz -C /home/solana --strip-components 1
+docker exec -i "$name" bash -e <<'IN'
+cp /srv/cluster/staked.json /home/solana/.secrets/identity.json
+cat > /home/solana/start-agave.sh <<'S'
+#!/bin/bash
+PARAMS=(
+  "--identity" "/home/solana/.secrets/identity.json"
+  "--authorized-voter" "/home/solana/.secrets/identity.json"
+  "--vote-account" "VoteAccount"
+  "--ledger" "/mnt/ledger" "--accounts" "/mnt/ramdisk/accounts" "--snapshots" "/mnt/snapshots"
+  "--limit-ledger-size" "50000000" "--rpc-port" "8899" "--commission-bps" "500"
+  "--shred-receiver-address" "192.0.2.9:20000" "--no-port-check"
+)
+exec agave-validator "${PARAMS[@]}"
+S
+chmod +x /home/solana/start-agave.sh
+chown -R solana:solana /home/solana /mnt/ledger /mnt/ramdisk /mnt/snapshots
+cat > /etc/systemd/system/solana-validator.service <<'S'
+[Service]
+User=solana
+Environment="PATH=/usr/bin:/bin:/home/solana/bin" "METRICS=password"
+ExecStart=/home/solana/start-agave.sh
+Restart=always
+RestartSec=1
+[Install]
+WantedBy=multi-user.target
+S
+systemctl enable --now solana-validator
+IN
+sleep 2
+old_pid() { on systemctl show -P MainPID solana-validator; }
+active() { on systemctl is-active "$1" || true; }
+state() { echo "$(active solana-validator) $(active sv-validator) $(on cat /mnt/ledger/running-identity)"; }
+pid=$(old_pid)
+
+sv deploy && fail "deploy next to another validator"
+grep -q 'make migrate' "$work/out" || fail "refusal names migrate"
+step "deploy refuses a host with another validator"
+
+sv migrate "" DRYRUN=1 && fail "differences were ignored"
+for text in 'sv_ledger_dir: /mnt/ledger' 'commission_bps: ' 'shred-receiver-address: 192.0.2.9:20000' 'no-port-check'; do
+  grep -q -- "$text" "$work/out" || fail "report shows $text"
+done
+grep -q password "$work/out" && fail "the report shows a secret"
+step "every setting that would get lost is reported"
+
+cat > "$work/legacy.yml" <<'Y'
+sv_ledger_dir: /mnt/ledger
+sv_accounts_dir: /mnt/ramdisk/accounts
+sv_snapshots_dir: /mnt/snapshots
+sv_client_options: {commission_bps: 500}
+sv_flags: {--shred-receiver-address: "192.0.2.9:20000"}
+sv_migrate_accept: [--no-port-check]
+Y
+sv migrate "-e @$work/legacy.yml" DRYRUN=1 || fail "preview"
+expect "the preview changes nothing" "$(old_pid) $(on ls /opt)" "$pid "
+
+on bash -c 'echo "[100, 100000]" > /tmp/leader-slots'
+sv migrate "-e @$work/legacy.yml -e sv_restart_wait_minutes=0" && fail "switched before a leader slot"
+expect "the old validator runs until a leader gap" "$(old_pid) $(state)" "$pid active inactive $staked"
+on rm /tmp/leader-slots
+
+on mkdir -p /etc/systemd/system/sv-validator.service.d
+on bash -c 'printf "[Unit]\nRequires=missing.service\n" > /etc/systemd/system/sv-validator.service.d/broken.conf'
+sv migrate "-e @$work/legacy.yml" && fail "a failed start was called a success"
+sleep 2
+expect "the old validator returns if the new one cannot start" "$(state)" "active inactive $staked"
+on rm /etc/systemd/system/sv-validator.service.d/broken.conf
+
+sv migrate "-e @$work/legacy.yml" || fail migrate
+expect "migrate keeps the voting identity" "$(state)" "inactive active $staked"
+on systemctl start solana-validator && fail "the old service could still start"
+expect "the old service is blocked" "$(on systemctl is-enabled solana-validator || true) $(state)" "disabled inactive active $staked"
+sv deploy "-e @$work/legacy.yml" || fail "deploy after migrate"
+grep -Eq 'changed=0 ' "$work/out" || fail "deploy after migrate changed something"
+step "deploy after migrate changes nothing"
+
+sv migrate-back "-e @$work/legacy.yml" || fail migrate-back
+expect "migrate-back returns to the old service" "$(state)" "active inactive $staked"
+on systemctl start sv-validator && fail "two validators could run"
+expect "and blocks the new one" "$(on systemctl is-enabled sv-validator || true) $(state)" "disabled active inactive $staked"
 }
 
 sidecar() {
