@@ -1,5 +1,5 @@
 #!/bin/bash
-# One scenario against a systemd container with a stub validator: lifecycle, activate, restart, port, migrate, settings, sidecar or host.
+# One scenario against a systemd container with a stub validator: lifecycle, activate, restart, port, migrate, settings, sidecar, host or agent.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 scenario=$1
@@ -86,8 +86,8 @@ running_version() {
 
 lifecycle() {
   sv deploy "-e sv_cluster=mainnet" && fail "mainnet without CONFIRM"
-  grep -q 'CONFIRM=yes' "$work/out" || fail "mainnet refusal names CONFIRM"
-  step "mainnet needs CONFIRM=yes"
+  grep -q 'CONFIRM=<code>' "$work/out" || fail "mainnet refusal names CONFIRM"
+  step "mainnet needs a confirmation"
   sv activate "-i spare," && fail "several hosts without NODE"
   grep -q 'NODE=all' "$work/out" || fail "refusal names NODE"
   step "several hosts need NODE"
@@ -393,6 +393,55 @@ host() {
     "allow 2222/tcp;allow 8000:8030/tcp;allow 8000:8030/udp;"
   on ufw status verbose | grep -q 'deny (incoming)' || fail "other traffic is denied"
   step "other incoming traffic is denied"
+}
+
+# What a program sees: one JSON object per command. The settings say mainnet, the cluster is the stub.
+agent() {
+  local code
+  call() { # <command> <what jq-like expression must hold> [VARIABLE=value ...]
+    make "$1" OUTPUT=json INVENTORY="$work/inventory/testnet.yml" "${@:3}" > "$work/json" 2> "$work/out" || true
+    python3 - "$work/json" "$2" <<'PY' || { cat "$work/json"; fail "$1: $2"; }
+import json, sys
+r = json.load(open(sys.argv[1]))
+h = r["hosts"].get("node", {})
+sys.exit(not eval(sys.argv[2]))
+PY
+  }
+  field() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$work/json" "$1"; }
+  local mainnet=ARGS="-e sv_cluster=mainnet"
+
+  call deploy 'h["outcome"] == "refused" and h["reason"] == "needs_confirm" and not h["changes"]' "$mainnet"
+  call deploy 'h["reason"] == "invalid_settings" and "did you mean sv_builder" in h["message"]' ARGS="-e sv_buildr=jito"
+  step "a refusal has a reason and a message"
+  call deploy 'r["outcome"] == "ok" and r["dry_run"] and r["confirm"] in h["next"]' DRYRUN=1 "$mainnet"
+  code=$(field confirm)
+  call deploy 'h["reason"] == "plan_changed" and not h["changes"]' CONFIRM=yes "$mainnet"
+  call deploy 'h["reason"] == "plan_changed"' CONFIRM="$code" ARGS="-e sv_cluster=mainnet -e sv_rpc_port=8898"
+  call restart 'h["reason"] == "plan_changed"' CONFIRM="$code" "$mainnet"
+  step "a code fits only what was previewed"
+  call deploy 'r["outcome"] == "ok" and h["changes"] and "make activate NODE=node ENV=mainnet" in h["next"]' CONFIRM="$code" "$mainnet"
+  step "the previewed change runs and names the next command"
+
+  on touch /tmp/behind
+  call activate 'r["outcome"] == "ok" and "not caught up" in h["messages"][0]' DRYRUN=1 "$mainnet"
+  code=$(field confirm)
+  call activate 'h["outcome"] == "waiting" and h["reason"] == "wait" and h["retry_after_seconds"] >= 60' CONFIRM="$code" WAIT=0 "$mainnet"
+  expect "WAIT=0 gives up at once and changes nothing" "$(identity)" "$unstaked"
+  on rm /tmp/behind
+  call activate 'r["outcome"] == "ok"' CONFIRM="$code" WAIT=0 "$mainnet"
+  expect "the same code works on the next attempt" "$(identity)" "$staked"
+
+  call restart 'r["outcome"] == "ok"' DRYRUN=1 "$mainnet"
+  code=$(field confirm)
+  on bash -c 'echo "[100, 100000]" > /tmp/leader-slots'
+  call restart 'h["reason"] == "wait" and h["message"].endswith("Try again later.")' CONFIRM="$code" WAIT=0 "$mainnet"
+  on rm /tmp/leader-slots
+  call restart 'r["outcome"] == "ok"' CONFIRM="$code" WAIT=0 "$mainnet"
+  call restart 'h["reason"] == "plan_changed"' CONFIRM="$code" WAIT=0 "$mainnet"
+  step "one confirmation restarts once"
+
+  call status 'h["report"]["staked"] and h["report"]["service"] == "active" and not h["report"]["restart_needed"]' "$mainnet"
+  step "status is data"
 }
 
 "$scenario"

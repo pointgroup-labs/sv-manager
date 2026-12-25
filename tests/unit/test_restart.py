@@ -51,7 +51,7 @@ def test_an_identity_outside_the_schedule_leads_nothing():
 def test_waits_for_a_gap():
     ready, reason, seconds = moment(NODE, "Me", answers(getLeaderSchedule={"Me": [50, 129]}))
     assert (ready, seconds) == (False, 60)
-    assert "starts in 1 min" in reason
+    assert "starts in 60 s" in reason
 
 
 def test_names_the_largest_gap_when_none_fits():
