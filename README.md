@@ -13,6 +13,8 @@ make restart  NODE=my-validator   # apply it in a gap between leader slots
 
 - **Two validators never vote with one key.** `make activate` refuses unless it can prove that
   no other node uses the identity.
+- **A second server takes over within seconds.** `make hotswap` moves the identity together with the votes
+  it has cast.
 - **A running validator is never surprised.** New versions and flags are staged. They take
   effect when you run `make restart`, not when the validator crashes at night.
 - **Your disks are safe.** Only devices you list are formatted, and never one that holds data.
@@ -61,6 +63,7 @@ Already running a validator? [Take it over](docs/migrating.md) with `make migrat
 | `make deploy` | Checks the server, installs and stages. Starts only a validator that never ran, unstaked |
 | `make activate` | Waits until the validator has caught up, then starts voting if no other node votes with this identity |
 | `make restart` | Waits for a gap between leader slots, applies what is staged and checks that the validator is back |
+| `make hotswap` | Moves voting to this host from the one that votes now, within seconds |
 | `make status` | Shows service, identity, sync, votes and TPU |
 | `make migrate` | Takes over a validator that another tool installed |
 | `make migrate-back` | Returns to the service that ran before |
@@ -127,6 +130,7 @@ not know. All variables are listed in [`roles/*/meta/argument_specs.yml`](roles)
 ## More
 
 - [Take over an existing validator](docs/migrating.md)
+- [Keep a second server ready](docs/failover.md)
 - [Keep your fleet in a private repository](docs/private-repository.md)
 - [Add a client or a block builder](docs/adding-a-builder.md)
 - [AI agents and JSON output](docs/agents.md)

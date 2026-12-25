@@ -94,6 +94,23 @@ from a crash without help. Set `sv_resume_staked: false` for hosts that belong t
 says so. Ubuntu's `needrestart` is told to leave the validator alone, as it would restart it after a
 library update.
 
+## Hotswap
+
+`make hotswap` moves the identity between two running validators. Three facts of Agave 4.5 shape it:
+
+- `set-identity` answers before the voting thread has switched, so the old host may still vote. Only the line
+  `set-identity: from <old> to <new>` in its log proves the switch, and only then is its vote history final.
+- The client reads a vote history that it cannot parse as an empty one in the moment of the switch. The new host
+  therefore compares the file it wrote.
+- Without a vote history the client refuses an identity that has voted. `make activate` overrules that only after the
+  account was silent and every slot it could have voted on is finalized.
+
+The old host gets its boot link moved first, so a crash at any later point leaves it unstaked. It takes the identity
+back only after a clear refusal of the new host. An unknown outcome stops the command. What the hosts vote for and with
+which keys comes from the running processes; the inventory only names the candidates.
+
+[Keep a second server ready](failover.md) describes the use.
+
 ## Builders with a sidecar
 
 One unit, `sv-builder.service`, runs any sidecar from the bundle. A builder that advertises
@@ -118,7 +135,7 @@ system, a partition table or a mount.
 
 - Unit tests cover the resolver, the decisions of activation, restart, migration and status, and
   that the documents name only commands, variables and reasons that exist.
-- Nine scenarios run against a stub validator, each in its own systemd container. A repeated
+- Eleven scenarios run against a stub validator in systemd containers of their own. A repeated
   deploy must change nothing.
 - On an x86-64 runner, the real client binary must accept the rendered flags.
 - Before a release, a testnet server must go from clean Ubuntu to a caught-up node.
@@ -126,5 +143,4 @@ system, a partition table or a mount.
 ## Scope
 
 Stage 1: the clients `jito`, `allnodes-jito` and `allnodes-harmonic`, and the builders
-`native`, `jito`, `gravity` and `harmonic`. Next: BAM, Agave built from source, hotswap,
-monitoring, Firedancer, Rakurai.
+`native`, `jito`, `gravity` and `harmonic`. Next: BAM, Agave built from source, monitoring, Firedancer, Rakurai.

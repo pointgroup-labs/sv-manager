@@ -31,6 +31,8 @@ and ask again if the preview differs.
 | State of a host | `make status` |
 | Install, upgrade, change a setting | `make deploy`, which never restarts a running validator, then `make restart` |
 | First start of voting | `make activate` |
+| Move voting to a second server that has caught up | `make hotswap NODE=<the host that should vote>` |
+| Replace a voting server that is dead | `make activate NODE=<the second server>` |
 | Take over a validator that something else installed | `make migrate` |
 | Undo `make migrate` | `make migrate-back` |
 | Stop only the block builder's process | `make builder-stop` |
@@ -49,7 +51,7 @@ and ask again if the preview differs.
 
 No JSON means that Ansible did not start; stderr says why.
 
-`make restart`, `make activate` and `make migrate` can wait for hours. Add `WAIT=0` when you confirm them,
+`make restart`, `make activate`, `make hotswap` and `make migrate` can wait for hours. Add `WAIT=0` when you confirm them,
 and repeat on `waiting`. If the person cannot wait, tell them what the wait protects: a restart near a leader
 slot loses the block and its rewards. Only they can decide to lower `sv_restart_idle_slots`.
 
