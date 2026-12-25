@@ -43,3 +43,9 @@ cover other variables, so a change to them after the preview would go unnoticed.
 
 `make deploy DRYRUN=1` reports mistakes in these files, such as an unknown key or name. Add a case
 to `tests/unit/test_resolver.py` when you contribute one.
+
+## A new release of a client
+
+`tools/new_release.py <client>` puts the newest stable release and its checksum into the client's file. The workflow
+[`new-releases.yml`](../.github/workflows/new-releases.yml) does that for all clients and opens a pull request for each.
+It has no schedule yet; its file says how to turn on a daily run.

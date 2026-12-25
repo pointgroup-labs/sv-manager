@@ -1,0 +1,53 @@
+# Opens a pull request for every new client release. Nobody's validator changes until its operator updates
+# sv-manager and runs `make deploy`.
+name: New releases
+on:
+  workflow_dispatch:
+  # Turned off. To look every day, uncomment; GitHub runs a schedule only from the default branch.
+  # schedule:
+  #   - cron: "17 6 * * *"
+permissions: {}
+concurrency: {group: new-releases}
+
+jobs:
+  look:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write  # to start CI, which otherwise waits for an approval on such a pull request
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BASE: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.13"}
+      - run: pip install pyyaml
+      - name: Open a pull request for each client with a new release
+        run: |
+          gh auth setup-git
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          failed=0
+          for file in clients/*.yaml; do
+            grep -q '^release:' "$file" || continue
+            client=$(basename "$file" .yaml)
+            git switch --quiet --detach "$GITHUB_SHA"
+            version=$(python3 tools/new_release.py "$client") || { failed=1; continue; }
+            [ -n "$version" ] || continue
+            branch="release/$client-$version"
+            # Also a closed one: then somebody has decided against it.
+            [ "$(gh pr list --head "$branch" --state all --json number --jq length)" = 0 ] || continue
+            title="feat($client): add version $version"
+            git switch --quiet -C "$branch"
+            git commit --quiet -m "$title" "$file"
+            git push --quiet --force origin "$branch"
+            gh workflow run ci.yml --ref "$branch"
+            url=$(sed -n 's|^  url: \(https://github.com/[^/]*/[^/]*\)/releases/.*|\1|p' "$file")
+            gh pr create --base "$BASE" --head "$branch" --title "$title" --body "Release notes: $url/releases
+
+          CI runs the real client with this version. It does not show how well it votes, so try it on testnet first."
+          done
+          exit $failed
