@@ -16,7 +16,7 @@ ROOT = pathlib.Path(__file__).parents[2]
 # How long to wait is not what to do, and of these directories the content counts.
 LEFT_OUT = {
     "sv_restart_wait_minutes", "sv_catch_up_minutes", "sv_wait_healthy",
-    "sv_client_paths", "sv_builder_paths", "sv_local_keys_dir",
+    "sv_client_paths", "sv_builder_paths", "sv_local_keys_dir", "sv_patches_dir", "sv_build_wait_minutes",
 }  # fmt: skip
 
 

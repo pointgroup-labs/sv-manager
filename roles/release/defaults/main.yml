@@ -1,2 +1,7 @@
 ---
-sv_rust_packages: [build-essential, clang, cmake, libssl-dev, libudev-dev, pkg-config, protobuf-compiler]
+sv_build_host: ""
+sv_build_wait_minutes: 360
+sv_build_free_gb: 15
+sv_build_home: /var/lib/sv-build
+sv_build_packages:
+  [build-essential, clang, cmake, jq, libclang-dev, libprotobuf-dev, libssl-dev, libudev-dev, pkg-config, protobuf-compiler, zlib1g-dev]

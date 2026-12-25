@@ -48,6 +48,18 @@ def release_version(text):
     return found[1] if found else None
 
 
+def installed(bundle):
+    """Return `(client, version, patches)` of the release that a bundle starts, or None."""
+    script = pathlib.Path(bundle, "start.sh")
+    found = script.is_file() and re.search(
+        r"(/\S*/releases/([a-z][a-z0-9-]*?)-(\d+\.\d+\.\d+[\w.-]*)-[0-9a-f]{12})/", script.read_text()
+    )
+    if not found:
+        return None
+    patches = pathlib.Path(found[1], "patches")
+    return found[2], found[3], patches.read_text().split() if patches.is_file() else []
+
+
 def goes_back(process, bundle):
     """Say so if `bundle` starts an older release line, which may not read the newer saved state."""
     old = release_version(process["program"]) or release_version(" ".join(process["argv"]))

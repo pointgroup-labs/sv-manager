@@ -12,6 +12,7 @@ my-fleet/
   inventory/mainnet.yml
   keys/<host>/identity.json     # git-ignored
   builders/<name>/builder.yaml  # optional, your own builders
+  patches/<name>.patch          # optional, your own patches
 ```
 
 `requirements.yml`:

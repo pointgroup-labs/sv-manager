@@ -55,8 +55,8 @@ No JSON means that Ansible did not start; stderr says why.
 and repeat on `waiting`. If the person cannot wait, tell them what the wait protects: a restart near a leader
 slot loses the block and its rewards. Only they can decide to lower `sv_restart_idle_slots`.
 
-`make deploy` can take many minutes, because it may download or compile. Run it in the background and do not
-interrupt it.
+`make deploy` can take many minutes, and with `sv_patches` an hour, because it may download or compile. Run it in the
+background. With `WAIT=0` it does not wait for a build and answers `waiting`; repeat it as above.
 
 ## Never
 
@@ -64,6 +64,7 @@ interrupt it.
 - Never confirm a change that the person has not approved, even if you know the code.
 - Never use SSH to restart, stop or edit what sv-manager manages. Reading logs is fine:
   `journalctl -u sv-validator` and `/var/log/sv-manager/validator.log`.
+- Never change, copy or publish the files in `patches/`; they are private. If one does not apply, report it.
 - Never set `sv_moved_from`, `sv_replace_identity`, `sv_migrate_accept` or `sv_allow_untested`, and never lower
   `sv_restart_idle_slots`, on your own. Each one says that a person has checked something.
 

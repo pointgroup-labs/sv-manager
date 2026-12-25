@@ -3,4 +3,8 @@ argument_specs:
   main:
     short_description: Install the client, and the builder's sidecar, next to earlier versions
     options:
-      sv_rust_packages: {type: list, elements: str, description: "Packages needed to compile a Rust sidecar."}
+      sv_build_host: {type: str, default: "", description: "Host that compiles instead of this one, from the inventory or known to SSH."}
+      sv_build_wait_minutes: {type: int, default: 360, description: "Longest wait for a build. It goes on without the wait."}
+      sv_build_free_gb: {type: int, default: 15, description: "Free disk space that the first build of a client needs."}
+      sv_build_home: {type: path, default: /var/lib/sv-build, description: "Sources, results and logs of builds."}
+      sv_build_packages: {type: list, elements: str, description: "Packages needed to compile Rust programs."}

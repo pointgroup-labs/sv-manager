@@ -10,3 +10,12 @@ release:
   default: 4.5.2
   tested:
     4.5.2: a01c4583038dc6eff9ae30b952b84e8d209236e2f9927ce5e0a08fd8e2d9addb
+source:  # used only with sv_patches
+  git: https://github.com/allnodes/solana-jito.git
+  commits:
+    4.5.2: e7dfc3b872f04b9475a9bfc11bb8c9c7bc535f29
+  programs: [agave-validator]
+  build: |
+    # As in .github/workflows/release.yml.
+    export CARGO_PROFILE_RELEASE_STRIP=debuginfo CARGO_PROFILE_RELEASE_LTO=thin CFLAGS=-O3 CXXFLAGS=-O3
+    cargo build --locked --release --bin agave-validator

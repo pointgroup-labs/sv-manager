@@ -30,6 +30,7 @@ A client file holds `options`, `clusters`, `flags` and `forbidden_flags` in the 
 | Key | Meaning |
 |---|---|
 | `release` | `url` of the archive, `default` version, and `tested` versions with their sha256 |
+| `source` | Only for `sv_patches`: the `git` repository, the `commits` of the tested versions, the `build` script and the `programs` in `target/release` that replace the official ones |
 | `binary` | Name of the validator program |
 | `extends` | The client it is based on |
 | `abstract` | `true` for a file that only others extend |
@@ -46,6 +47,6 @@ to `tests/unit/test_resolver.py` when you contribute one.
 
 ## A new release of a client
 
-`tools/new_release.py <client>` puts the newest stable release and its checksum into the client's file. The workflow
+`tools/new_release.py <client>` puts the newest stable release, its checksum and its commit into the client's file. The workflow
 [`new-releases.yml`](../.github/workflows/new-releases.yml) does that for all clients and opens a pull request for each.
 It has no schedule yet; its file says how to turn on a daily run.

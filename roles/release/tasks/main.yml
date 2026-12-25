@@ -14,6 +14,21 @@
 - name: Install the release
   when: not sv_release.stat.exists and not ansible_check_mode
   block:
+    # First, as it takes longest and can fail.
+    - name: Compile the patched programs
+      ansible.builtin.include_tasks: build.yml
+      vars:
+        sv_build:
+          id: "{{ sv_release_dir | basename }}"
+          name: "{{ sv_plan.client }}"
+          git: "{{ sv_plan.release.source.git }}"
+          commit: "{{ sv_plan.release.source.commit }}"
+          script: "{{ sv_plan.release.source.build }}"
+          artifacts: "{{ sv_plan.release.source.programs | map('regex_replace', '^', 'target/release/') | list }}"
+          patches: "{{ sv_plan.release.source.patches }}"
+          free_gb: "{{ sv_build_free_gb }}"
+      when: sv_plan.release.source is not none
+
     - name: Create a download directory
       ansible.builtin.tempfile:
         path: "{{ sv_root }}/releases"
@@ -48,6 +63,29 @@
         group: root
         extra_opts: [--strip-components=1]
 
+    - name: Replace the patched programs
+      ansible.builtin.copy:
+        src: "{{ sv_built_dir }}/{{ item }}"
+        dest: "{{ sv_partial.path }}/tree/bin/{{ item }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0755"
+      loop: "{{ (sv_plan.release.source or {}).programs | default([]) }}"
+
+    - name: Record the patches
+      ansible.builtin.copy:
+        content: "{{ sv_plan.release.source.patches | map(attribute='name') | join('\n') }}\n"
+        dest: "{{ sv_partial.path }}/tree/patches"
+        owner: root
+        group: root
+        mode: "0644"
+      when: sv_plan.release.source is not none
+
+    - name: Check that the client starts on this host
+      ansible.builtin.command: "{{ sv_partial.path }}/tree/bin/{{ sv_plan.binary }} --version"
+      changed_when: false
+
     # A rename, so an interrupted install never leaves half a release behind.
     - name: Put the release in place
       ansible.builtin.command:
@@ -63,9 +101,14 @@
 - name: Tell what the preview cannot check
   ansible.builtin.debug:
     msg: >-
-      {{ sv_plan.client }} {{ sv_plan.version }} is not on this host yet. The deploy downloads {{ sv_plan.release.url }}
+      {{ sv_plan.client }} {{ sv_plan.version }} is not on this host yet. The deploy downloads {{ sv_plan.release.url }}{{ sv_compiles }}
       and then checks that this version accepts every flag.
   when: not sv_release.stat.exists and ansible_check_mode
+  vars:
+    sv_patch_names: "{{ (sv_plan.release.source or {}).patches | default([]) | map(attribute='name') | join(', ') }}"
+    sv_compiles: >-
+      {{ ', compiles it with the patches ' ~ sv_patch_names ~ ' on ' ~ sv_build_host | default('this host', true)
+      ~ ', which can take an hour,' if sv_patch_names else '' }}
 
 - name: Read the flags this version accepts
   ansible.builtin.command: "{{ sv_release_dir }}/bin/{{ sv_plan.binary }} --help"
@@ -93,3 +136,8 @@
 - name: Build the sidecar
   ansible.builtin.include_tasks: sidecar.yml
   when: sv_plan.sidecar.source is defined
+
+- name: Remove what came from the build host
+  ansible.builtin.file:
+    path: "{{ sv_root }}/incoming"
+    state: absent

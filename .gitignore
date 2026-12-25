@@ -9,6 +9,7 @@ __pycache__/
 /inventory/*
 !/inventory/example/
 /keys/
+/patches/
 .ansible/
 .pytest_cache/
 .ruff_cache/

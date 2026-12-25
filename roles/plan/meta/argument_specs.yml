@@ -12,6 +12,9 @@ argument_specs:
       sv_client_options: {type: dict, default: {}, description: "Options listed in the client's file."}
       sv_client_url: {type: str, default: "", description: "Archive to install instead of the official one. May contain {version}."}
       sv_client_sha256: {type: str, default: "", description: "Checksum of the archive, required for untested versions."}
+      sv_client_commit: {type: str, default: "", description: "Commit of the release tag, required for untested versions with patches."}
+      sv_patches: {type: list, elements: str, default: [], description: "Patches for the client, in this order. Names in sv_patches_dir without .patch."}
+      sv_patches_dir: {type: path, description: "Directory on this machine that holds the patches."}
       sv_allow_untested: {type: bool, default: false, description: "Accept a client version outside the tested list."}
       sv_tpu: {type: dict, default: {mode: own}, description: "Where transactions arrive: own, relayer (relayer_url) or custom (address, forwards_address)."}
       sv_flags: {type: dict, default: {}, description: "Validator flags to add or replace. true adds a bare flag, null removes one."}

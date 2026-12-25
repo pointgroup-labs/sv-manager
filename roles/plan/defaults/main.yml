@@ -7,6 +7,8 @@ sv_client_version: ""
 sv_client_options: {}
 sv_client_url: ""
 sv_client_sha256: ""
+sv_client_commit: ""
+sv_patches: []
 sv_allow_untested: false
 sv_tpu: {mode: own}
 sv_flags: {}
@@ -21,9 +23,10 @@ sv_restart_idle_slots: 4000
 sv_restart_max_delinquent: 5
 sv_restart_wait_minutes: 360
 
-# Where definitions come from; a private repository appends its own directories
+# Where definitions come from; a private repository adds its own directories
 sv_client_paths: ["{{ role_path }}/../../clients"]
 sv_builder_paths: ["{{ role_path }}/../../builders"]
+sv_patches_dir: "{{ inventory_dir }}/../patches"
 
 # Where things live
 sv_user: solana

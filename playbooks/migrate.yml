@@ -120,6 +120,9 @@
         msg: |
           The migration would:
           - install {{ sv_plan.client }} {{ sv_plan.version }} with the builder {{ sv_plan.builder }} next to {{ sv_legacy.unit }}
+          {% if sv_plan.release.source is not none %}
+          - compile it with the patches {{ sv_plan.release.source.patches | map(attribute='name') | join(', ') }}
+          {% endif %}
           - {{ 'set the firewall to only SSH and the ports ' ~ sv_port_range if sv_firewall | default(true) | bool else 'leave the firewall alone' }}
           {% if sv_plan.chrony is not none %}
           - replace /etc/chrony/chrony.conf with the settings of {{ sv_plan.builder }}

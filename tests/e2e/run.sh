@@ -1,5 +1,5 @@
 #!/bin/bash
-# One scenario against a systemd container with a stub validator: lifecycle, activate, restart, port, migrate, settings, sidecar, host, agent, hotswap or failover.
+# One scenario against a systemd container with a stub validator: lifecycle, activate, restart, port, migrate, settings, sidecar, host, agent, hotswap, failover or patches.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 scenario=$1
@@ -555,6 +555,107 @@ failover() {
   b rm -f "$ledger/vote_history-$staked.bin"
   sv activate "" NODE=b || fail "failover"
   expect "a dead host is replaced without its history" "$(b cat $ledger/running-identity)" "$staked"
+}
+
+# A made-up patch for a stub client that is built from a git repository.
+patches() {
+  mkdir -p "$work/client" "$work/patches" "$work/clients" "$work/builders/stub"
+  echo '{default_client: stub-client, clients: {stub-client: ">=4.4.0"}}' > "$work/builders/stub/builder.yaml"
+  cp tests/e2e/stub/bin/agave-validator "$work/client/"
+  git -C "$work/client" init -q && git -C "$work/client" add .
+  git -C "$work/client" -c user.name=t -c user.email=t@t commit -qm x
+  cat > "$work/clients/stub-client.yaml" <<Y
+extends: jito
+source:
+  git: file://$work/client
+  commits: {4.5.1: $(git -C "$work/client" rev-parse HEAD)}
+  programs: [agave-validator]
+  build: |
+    [ ! -e /srv/slow ] || sleep 20
+    [ ! -e /srv/broken ] || { echo "made-up compiler error"; exit 1; }
+    mkdir -p target/release && cp agave-validator target/release/
+Y
+  write_patch() { # <text in the program> <what replaces it>
+    sed "s/$1/$2/" "$work/client/agave-validator" > "$work/changed"
+    { diff -u --label a/agave-validator --label b/agave-validator "$work/client/agave-validator" "$work/changed" || true; } > "$work/patches/made-up.patch"
+  }
+  start_node "$name-b"
+  local node
+  for node in "$name" "$name-b"; do
+    docker cp -q "$work/client" "$node:/srv/stub-client"
+    docker exec "$node" git config --system "url.file:///srv/stub-client.insteadOf" "file://$work/client"
+  done
+  cat > "$work/patched.yml" <<Y
+sv_builder: stub
+sv_builder_paths: ["$PWD/builders", "$work/builders"]
+sv_client_paths: ["$PWD/clients", "$work/clients"]
+sv_patches: [made-up]
+Y
+  local with="-e @$work/patched.yml"
+  release() { on bash -c 'grep -o "/opt/sv-manager/releases/[^/]*" /opt/sv-manager/staged/start.sh | head -1'; }
+
+  sv deploy || fail "deploy without patches"
+  pid=$(main_pid)
+  sv deploy "$with" DRYRUN=1 && fail "a missing patch was ignored"
+  grep -q 'made-up.patch does not exist' "$work/out" || fail "the missing file is named"
+  write_patch src:00000000 src:other
+  sed -i.bak 's/^-.*src:0.*/-something else/' "$work/patches/made-up.patch"
+  sv deploy "$with" DRYRUN=1 && fail "a patch that does not apply passed the preview"
+  grep -q 'patch made-up does not apply' "$work/out" && grep -q 'agave-validator:' "$work/out" || fail "the patch and the file are named"
+  expect "a preview finds a patch that does not apply" "$(on ls /var/lib/sv-build 2>/dev/null || true)" ""
+
+  write_patch src:00000000 src:first
+  sv deploy "$with" DRYRUN=1 || fail "preview with a patch"
+  grep -q 'compiles it with the patches made-up on this host' "$work/out" || fail "the preview announces the build"
+  code=$(grep -o 'CONFIRM=[0-9a-f]*' "$work/out" | head -1)
+  write_patch src:00000000 src:second
+  sv deploy "$with" "$code" && fail "a patch was exchanged after the preview"
+  step "a code covers the content of a patch"
+
+  on touch /srv/slow
+  sv deploy "$with" WAIT=0 && fail "WAIT=0 waited for a build"
+  grep -q 'Still compiling stub-client-4.5.1-' "$work/out" || fail "the refusal says what runs"
+  unit=$(on bash -c 'systemctl list-units --plain --no-legend "sv-build-*" | cut -d" " -f1')
+  expect "the build has its own user and never competes with the validator" \
+    "$(on systemctl show -P User -P CPUSchedulingPolicy -P OOMScoreAdjust "$unit" | sort | tr '\n' ' ')" "1000 5 sv-build "
+  sv deploy "$with" || fail "a repeated deploy picks the build up"
+  expect "the validator went on meanwhile" "$(main_pid)" "$pid"
+  sv deploy "$with" || fail "second deploy"
+  grep -Eq 'changed=0 ' "$work/out" || fail "second deploy changed something"
+  step "second deploy changes nothing"
+  sv restart "$with" || fail restart
+  sv status "$with" || fail status
+  grep -q 'client: stub-client 4.5.1 with the patches made-up' "$work/out" || fail "status names the patches"
+  expect "the patched program runs beside the official ones" \
+    "$(on bash -c "$(release)/bin/agave-validator --version | grep -o src:second; ls $(release)/version")" "src:second
+$(release)/version"
+
+  write_patch src:00000000 src:third
+  on touch /srv/broken; on rm /srv/slow
+  before=$(release)
+  sv deploy "$with" && fail "a failed build was called a success"
+  grep -q 'made-up compiler error' "$work/out" || fail "the compiler's message is shown"
+  expect "a failed build stages nothing" "$(release)" "$before"
+  cat >> "$work/inventory/testnet.yml" <<Y
+    b:
+      ansible_connection: community.docker.docker
+      ansible_host: $name-b
+      ansible_user: root
+Y
+  on touch /srv/slow
+  sv deploy "$with" NODE=node WAIT=0 && fail "WAIT=0 waited for a build"
+  sleep 24
+  sv deploy "$with" NODE=node WAIT=0 && fail "a failure between two calls was missed"
+  grep -q 'made-up compiler error' "$work/out" || fail "a later call tells the failure"
+  step "a build that failed between two calls is reported"
+  mv "$work/patches" "$work/away"
+  sv status "$with" NODE=node && sv activate "$with" NODE=node || fail "a machine without the patches"
+  expect "a machine without the patches can activate" "$(identity)" "$staked"
+  mv "$work/away" "$work/patches"
+  sv deploy "$with -e sv_build_host=b" NODE=node || fail "build on another host"
+  expect "another host compiles for this one" "$(on "$(release)/bin/agave-validator" --version | grep -o src:third)" src:third
+  sv deploy "" NODE=node || fail "deploy without the patch"
+  expect "without the patch the official release is staged" "$(release | grep -c stub-client || true)" 0
 }
 
 "$scenario"

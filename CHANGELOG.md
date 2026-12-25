@@ -14,5 +14,6 @@ A rewrite. `make migrate` takes over a validator set up by v1; v1 stays at the t
 - `make hotswap` moves voting to a second server within seconds, together with the votes already cast.
 - `make activate` replaces a dead server even without its vote history, once old votes no longer matter.
 - XDP with `sv_xdp`, environment variables with `sv_environment`.
+- `sv_patches` compiles the client with your own patches, next to the validator or on `sv_build_host`.
 - A misspelled variable, an identity exchanged by accident and an impossible setting are refused.
 - A running validator is never restarted or switched to a new version by `make deploy`.

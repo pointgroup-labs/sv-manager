@@ -29,4 +29,4 @@ tests/e2e/run.sh lifecycle  # minutes, needs Docker; `make e2e` runs every scena
 - Client and builder names belong in `clients/` and `builders/`, never in roles or plugins.
 - Every deliberate refusal has a message that says what to do and a reason listed in `docs/agents.md`.
 - Commits follow Conventional Commits, one line of 72 characters at most.
-- Never commit host names, addresses or keys. `inventory/` and `keys/` are ignored by git.
+- Never commit host names, addresses, keys or an operator's patches. `inventory/`, `keys/` and `patches/` are ignored by git.

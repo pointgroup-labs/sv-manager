@@ -280,3 +280,43 @@ def test_the_voter_may_differ_from_the_identity():
 )
 def test_versions(version, wanted, expected):
     assert version_matches(version, wanted) is expected
+
+
+def patched(*names, **changes):
+    return plan(patches=[{"name": n, "path": f"/p/{n}.patch", "sha256": n} for n in names], **changes)
+
+
+def test_patches_make_another_release():
+    plain, release = plan()["release"], patched("a", "b")["release"]
+    assert plain["source"] is None and plain["id"] == plain["sha256"][:12]
+    assert release["sha256"] == plain["sha256"] and len(release["source"]["commit"]) == 40
+    ids = [plain["id"], release["id"], patched("b", "a")["release"]["id"], patched("a")["release"]["id"]]
+    assert len(set(ids)) == 4
+    assert patched("a", "b")["release"]["id"] == release["id"]
+
+
+def test_an_untested_version_with_patches_needs_its_commit():
+    untested = {"client_version": "4.5.9", "allow_untested": True, "client_sha256": "0" * 64}
+    assert plan(**untested)["version"] == "4.5.9"
+    with pytest.raises(PlanError, match="needs sv_client_commit"):
+        patched("a", **untested)
+    assert patched("a", client_commit="1" * 40, **untested)["release"]["source"]["commit"] == "1" * 40
+
+
+@pytest.mark.parametrize("name", ["jito", "allnodes-jito", "allnodes-harmonic"])
+def test_every_tested_version_can_be_patched(name):
+    client = load_definitions([ROOT / "clients"], None)[name]
+    assert set(client["source"]["commits"]) == set(client["release"]["tested"])
+
+
+def test_a_commit_of_another_version_is_refused():
+    with pytest.raises(PlanError, match="remove the setting"):
+        patched("a", client_commit="1" * 40)
+
+
+def test_another_release_does_not_inherit_the_source():
+    from resolver import _inherit
+
+    child = {"extends": "parent", "release": {"url": "x"}}
+    parent = {"release": {"url": "y"}, "source": {"git": "y"}, "clusters": {}}
+    assert "source" not in _inherit(child, {"parent": parent})

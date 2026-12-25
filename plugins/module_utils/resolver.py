@@ -1,5 +1,7 @@
 """Turn client and builder definitions plus one host's settings into a launch plan."""
 
+import hashlib
+import json
 import pathlib
 import re
 
@@ -15,12 +17,13 @@ CORES = re.compile(r"\d+(-\d+)?(,\d+(-\d+)?)*")
 ADDRESS = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
 CLIENT_KEYS = {
     "abstract", "binary", "clusters", "dir", "extends", "flags", "forbidden_flags", "identify", "options",
-    "release", "tpu_modes", "warm_start", "xdp", "xdp_over_bonds",
+    "release", "source", "tpu_modes", "warm_start", "xdp", "xdp_over_bonds",
 }  # fmt: skip
 BUILDER_KEYS = {
     "chrony", "clients", "clusters", "default_client", "dir", "flags", "forbidden_flags", "options",
     "sidecar", "tpu_modes",
 }  # fmt: skip
+SOURCE_KEYS = {"build", "commits", "git", "programs"}
 SIDECAR_KEYS = {"binary", "capabilities", "config", "flags", "source", "start", "stop_post"}
 MERGED_KEYS = ("clusters", "flags", "options", "tpu_modes")
 
@@ -213,6 +216,8 @@ def _inherit(client, clients):
         return client
     parent = _inherit(clients[client["extends"]], clients)
     merged = {**parent, **client}
+    if "release" in client and "source" not in client:
+        merged.pop("source", None)  # it belongs to the parent's release
     for key in MERGED_KEYS:
         merged[key] = {**parent.get(key, {}), **client.get(key, {})}
     merged["clusters"] = {
@@ -322,7 +327,37 @@ def _release(node, name, client, builder, problems):
     if not checksum:
         problems.append(f"{name} {version} needs sv_client_sha256, the sha256 of its archive")
     url = (node.get("client_url") or spec["url"]).replace("{version}", version)
-    return {"version": version, "url": url, "sha256": checksum}
+    release = {
+        "version": version,
+        "url": url,
+        "sha256": checksum,
+        "id": (checksum or "")[:12],
+        "source": None,
+    }
+    if node.get("patches"):
+        release["source"] = source = _source(node, name, client, version, problems)
+        # Another archive, commit, build or patch is another release, so it gets a directory of its own.
+        parts = [checksum, source, [[p["name"], p["sha256"]] for p in node["patches"]]]
+        release["id"] = hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()[:12]
+        release["source"] = {**source, "patches": node["patches"]}
+    return release
+
+
+def _source(node, name, client, version, problems):
+    if "source" not in client:
+        problems.append(f"sv_patches: client {name} has no source to patch")
+        return {}
+    source = client["source"]
+    _check_definition("the source of", name, source, SOURCE_KEYS, ("build", "commits", "git", "programs"))
+    known, given = source["commits"].get(version), node.get("client_commit")
+    if known and given and given != known:
+        problems.append(f"sv_client_commit: {name} {version} is {known}, remove the setting")
+    commit = str(known or given or "")
+    if not re.fullmatch("[0-9a-f]{40}", commit):
+        problems.append(
+            f"sv_patches: {name} {version} needs sv_client_commit, the full commit of its release tag"
+        )
+    return {"git": source["git"], "commit": commit, "build": source["build"], "programs": source["programs"]}
 
 
 def _tpu(node, client, builder, params, problems):

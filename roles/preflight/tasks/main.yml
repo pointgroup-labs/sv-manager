@@ -38,3 +38,14 @@
 - name: Check the network card for XDP
   ansible.builtin.include_tasks: xdp.yml
   when: sv_plan.xdp is not none
+
+- name: Look for the patched release
+  ansible.builtin.stat:
+    path: "{{ sv_release_dir }}"
+  register: sv_patched
+  when: sv_plan.release.source is not none
+
+- name: Try the patches on the client's source
+  pointgroup.sv_manager.try_patches:
+    source: "{{ sv_plan.release.source }}"
+  when: sv_plan.release.source is not none and not sv_patched.stat.exists

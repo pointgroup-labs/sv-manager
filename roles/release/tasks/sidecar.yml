@@ -13,57 +13,25 @@
     msg: "The deploy compiles {{ sv_plan.sidecar.source.git }} at {{ sv_plan.sidecar.source.commit[:12] }}, which takes minutes."
   when: not sv_sidecar.stat.exists and ansible_check_mode
 
-- name: "Build the sidecar of {{ sv_plan.builder }}"
+- name: Install the sidecar
   when: not sv_sidecar.stat.exists and not ansible_check_mode
-  vars:
-    sv_build_dir: "/home/{{ sv_user }}/.cache/sv-manager/{{ sv_plan.builder }}"
   block:
-    - name: Install the Rust build packages
-      ansible.builtin.apt:
-        name: "{{ sv_rust_packages }}"
-      when: sv_plan.sidecar.source.build is search('cargo')
+    - name: Compile it
+      ansible.builtin.include_tasks: build.yml
+      vars:
+        sv_build:
+          id: "{{ sv_sidecar_binary | basename }}"
+          name: "{{ sv_plan.builder }}"
+          git: "{{ sv_plan.sidecar.source.git }}"
+          commit: "{{ sv_plan.sidecar.source.commit }}"
+          script: "{{ sv_plan.sidecar.source.build }}"
+          artifacts: ["{{ sv_plan.sidecar.source.artifact }}"]
+          patches: []
+          free_gb: 0
 
-    # The proxy installs the toolchain that the source tree pins.
-    - name: Install rustup
-      ansible.builtin.shell: |
-        set -euo pipefail
-        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path
-      args:
-        executable: /bin/bash
-        creates: "/home/{{ sv_user }}/.cargo/bin/rustup"
-      become: true
-      become_user: "{{ sv_user }}"
-      when: sv_plan.sidecar.source.build is search('cargo')
-
-    - name: Fetch the pinned source
-      ansible.builtin.git:
-        repo: "{{ sv_plan.sidecar.source.git }}"
-        version: "{{ sv_plan.sidecar.source.commit }}"
-        dest: "{{ sv_build_dir }}"
-        force: true
-      become: true
-      become_user: "{{ sv_user }}"
-
-    # Idle priority: a validator may be running on this host.
-    # Clean environment: sudo can pass on XDG_CONFIG_HOME or RUSTFLAGS of the login user.
-    - name: Compile
-      ansible.builtin.command:
-        cmd: >-
-          env --ignore-environment HOME=/home/{{ sv_user }}
-          PATH=/home/{{ sv_user }}/.cargo/bin:/usr/local/bin:/usr/bin:/bin
-          nice -n 19 ionice -c 3 {{ sv_plan.sidecar.source.build }}
-        chdir: "{{ sv_build_dir }}"
-      changed_when: true
-      become: true
-      become_user: "{{ sv_user }}"
-
-    - name: Install the sidecar
-      ansible.builtin.shell: |
-        set -euo pipefail
-        # Read as the build user: its files are not trusted by root.
-        runuser -u {{ sv_user }} -- cat {{ sv_build_dir }}/{{ sv_plan.sidecar.source.artifact }} > {{ sv_sidecar_binary }}.partial
-        chmod 0755 {{ sv_sidecar_binary }}.partial
-        mv {{ sv_sidecar_binary }}.partial {{ sv_sidecar_binary }}
-      args:
-        executable: /bin/bash
-      changed_when: true
+    - name: Put it in place
+      ansible.builtin.copy:
+        src: "{{ sv_built_dir }}/{{ sv_plan.sidecar.source.artifact | basename }}"
+        dest: "{{ sv_sidecar_binary }}"
+        remote_src: true
+        mode: "0755"

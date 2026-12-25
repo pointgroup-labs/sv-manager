@@ -1,12 +1,15 @@
 ---
-- name: Look for the release this inventory asks for
-  ansible.builtin.stat:
-    path: "{{ sv_release_dir }}/bin/solana-keygen"
-  register: sv_keygen
+# Any build of this version counts; what runs is checked on its own.
+- name: Look for the version this inventory asks for
+  ansible.builtin.find:
+    paths: "{{ sv_root }}/releases"
+    patterns: "{{ sv_plan.client }}-{{ sv_plan.version }}-*"
+    file_type: directory
+  register: sv_deployed
 
 - name: Require a deployed release
   ansible.builtin.assert:
-    that: sv_keygen.stat.exists
+    that: sv_deployed.matched > 0
     fail_msg: "{{ sv_plan.client }} {{ sv_plan.version }} is not installed here. Run `make deploy {{ sv_make_args }}` first."
     quiet: true
   vars: {sv_refusal: not_deployed}

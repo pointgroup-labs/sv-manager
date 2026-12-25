@@ -19,16 +19,18 @@ def test_the_newest_stable_release_wins():
         release("v4.7.0-jito", name="other-v4.7.0-jito.tar.bz2"),
         release("v4.8.0-jito", assets=[{"name": "release-v4.8.0-jito.tar.bz2", "digest": None}]),
     ]
-    assert newest(releases, URL) == ("4.5.10", "v4.5.10-jito")
+    assert newest(releases, URL) == ("4.5.10", "v4.5.10-jito", "v4.5.10-jito")
     assert newest(releases[2:], URL) is None
 
 
 def test_the_rest_of_the_file_stays():
-    text = "# note\nrelease:\n  url: x\n  default: 4.5.1\n  tested:\n    4.5.1: aa\noptions: {}\n"
-    new = add(text, "4.5.2", "bb")
+    text = "# note\nrelease:\n  url: x\n  default: 4.5.1\n  tested:\n    4.5.1: aa\n"
+    text += "source:\n  commits:\n    4.5.1: cc\noptions: {}\n"
+    new = add(text, "4.5.2", "bb", "dd")
     assert yaml.safe_load(new)["release"] == {
         "url": "x",
         "default": "4.5.2",
         "tested": {"4.5.2": "bb", "4.5.1": "aa"},
     }
+    assert yaml.safe_load(new)["source"] == {"commits": {"4.5.2": "dd", "4.5.1": "cc"}}
     assert new.startswith("# note\n") and new.endswith("options: {}\n")

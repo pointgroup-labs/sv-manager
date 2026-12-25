@@ -47,6 +47,17 @@ list needs `sv_allow_untested: true`.
 The bundle id is a hash of its content, so an unchanged configuration gives the same bundle.
 Only the first start, `make restart` and `make migrate` move `current`.
 
+## Builds
+
+A builder's sidecar and a client with `sv_patches` are compiled the same way, in a systemd unit of their own. It
+outlives a broken connection, runs as the user `sv-build` without access to the keys, and is the first to go when
+memory runs out. Next to a validator it uses few cores, and none that a thread has for itself.
+
+A patched release starts from the official archive and replaces only the programs that the client's `source` names. Its
+`<sha>` covers the archive, the commit, the build script and the patches, so bundles, restarts and
+the way back need no special case. The preview tries the patches on the operator's machine with a partial fetch,
+which downloads only the files they touch.
+
 ## Restart
 
 `make restart` waits for 4000 slots without a leader slot (`sv_restart_idle_slots`), a healthy
@@ -135,7 +146,7 @@ system, a partition table or a mount.
 
 - Unit tests cover the resolver, the decisions of activation, restart, migration and status, and
   that the documents name only commands, variables and reasons that exist.
-- Eleven scenarios run against a stub validator in systemd containers of their own. A repeated
+- Twelve scenarios run against a stub validator in systemd containers of their own. A repeated
   deploy must change nothing.
 - On an x86-64 runner, the real client binary must accept the rendered flags.
 - Before a release, a testnet server must go from clean Ubuntu to a caught-up node.
@@ -143,4 +154,4 @@ system, a partition table or a mount.
 ## Scope
 
 Stage 1: the clients `jito`, `allnodes-jito` and `allnodes-harmonic`, and the builders
-`native`, `jito`, `gravity` and `harmonic`. Next: BAM, Agave built from source, monitoring, Firedancer, Rakurai.
+`native`, `jito`, `gravity` and `harmonic`. Next: BAM, monitoring, Firedancer, Rakurai.

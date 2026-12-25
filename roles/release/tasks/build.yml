@@ -1,0 +1,133 @@
+---
+# Input: sv_build with id, name, git, commit, script, artifacts, patches (path and sha256 of each) and free_gb.
+# Leaves the artifacts in {{ sv_built_dir }} on this host.
+- name: Name the directories
+  ansible.builtin.set_fact:
+    sv_build_on: "{{ sv_build_host | default(inventory_hostname, true) }}"
+    sv_built_dir: >-
+      {{ sv_build_home ~ '/out/' ~ sv_build.id if sv_build_host in ['', inventory_hostname]
+      else sv_root ~ '/incoming/' ~ sv_build.id }}
+
+- name: "Build {{ sv_build.id }}"
+  delegate_to: "{{ sv_build_on }}"
+  block:
+    - name: Read the architecture and C library of the build host
+      ansible.builtin.shell: uname -m; getconf GNU_LIBC_VERSION
+      register: sv_build_libc
+      changed_when: false
+
+    - name: Read the same of this host
+      ansible.builtin.shell: uname -m; getconf GNU_LIBC_VERSION
+      register: sv_libc
+      changed_when: false
+      delegate_to: "{{ inventory_hostname }}"
+
+    - name: Require a build host whose programs run here
+      ansible.builtin.assert:
+        that:
+          - sv_build_libc.stdout_lines[0] == sv_libc.stdout_lines[0]
+          - sv_build_libc.stdout.split() | last is version(sv_libc.stdout.split() | last, '<=')
+        fail_msg: >-
+          What {{ sv_build_on }} compiles would not start here: it has {{ sv_build_libc.stdout_lines | join(', ') }}, this host
+          {{ sv_libc.stdout_lines | join(', ') }}. Choose a sv_build_host with the same architecture and the same Ubuntu or
+          an older one.
+        quiet: true
+      vars: {sv_refusal: invalid_settings}
+
+    - name: Create the build user
+      ansible.builtin.user:
+        name: sv-build
+        system: true
+        home: "{{ sv_build_home }}"
+        shell: /usr/sbin/nologin
+
+    - name: Install the build packages
+      ansible.builtin.apt:
+        name: "{{ ['ca-certificates', 'curl', 'git'] + (sv_build_packages if sv_build.script is search('cargo') else []) }}"
+        update_cache: true
+        cache_valid_time: 3600
+      environment:
+        NEEDRESTART_SUSPEND: "1"  # or Ubuntu may restart a validator there after a library update
+
+    # The proxy installs the toolchain that the source tree pins.
+    - name: Install rustup
+      ansible.builtin.shell: |
+        set -euo pipefail
+        cd {{ sv_build_home }}
+        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+          | runuser -u sv-build -- env HOME={{ sv_build_home }} sh -s -- -y --profile minimal --no-modify-path
+      args:
+        executable: /bin/bash
+        creates: "{{ sv_build_home }}/.cargo/bin/rustup"
+      when: sv_build.script is search('cargo')
+
+    - name: Start the build
+      pointgroup.sv_manager.build:
+        id: "{{ sv_build.id }}"
+        home: "{{ sv_build_home }}"
+        user: sv-build
+        name: "{{ sv_build.name }}"
+        git: "{{ sv_build.git }}"
+        commit: "{{ sv_build.commit }}"
+        script: "{{ sv_build.script }}"
+        artifacts: "{{ sv_build.artifacts }}"
+        patches: "{{ query('ansible.builtin.file', *sv_build.patches | map(attribute='path'), rstrip=false) }}"
+        checksums: "{{ sv_build.patches | map(attribute='sha256') | list }}"
+        free_gb: "{{ sv_build.free_gb }}"
+
+    - name: Compile, which can take an hour (Ctrl-C does not stop it)
+      pointgroup.sv_manager.build:
+        id: "{{ sv_build.id }}"
+        home: "{{ sv_build_home }}"
+        user: sv-build
+        wait: true
+      register: sv_built
+      until: sv_built is failed or sv_built.ready
+      retries: "{{ sv_build_wait_minutes | int * 4 }}"
+      delay: 15
+
+- name: Require a finished build
+  ansible.builtin.assert:
+    that: sv_built.ready
+    fail_msg: "{{ sv_built.msg }} on {{ sv_build_on }}"
+    quiet: true
+  vars: {sv_refusal: wait}
+
+- name: Bring the result here
+  when: sv_build_on != inventory_hostname
+  block:
+    - name: Create a directory on this machine
+      ansible.builtin.tempfile:
+        state: directory
+      delegate_to: localhost
+      become: false
+      register: sv_transfer
+
+    - name: Fetch the programs
+      ansible.builtin.fetch:
+        src: "{{ sv_build_home }}/out/{{ sv_build.id }}/{{ item | basename }}"
+        dest: "{{ sv_transfer.path }}/"
+        flat: true
+      delegate_to: "{{ sv_build_on }}"
+      loop: "{{ sv_build.artifacts }}"
+
+    - name: Create the directory for them
+      ansible.builtin.file:
+        path: "{{ sv_built_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Copy the programs
+      ansible.builtin.copy:
+        src: "{{ sv_transfer.path }}/{{ item | basename }}"
+        dest: "{{ sv_built_dir }}/{{ item | basename }}"
+        mode: "0755"
+      loop: "{{ sv_build.artifacts }}"
+  always:
+    - name: Remove the directory on this machine
+      ansible.builtin.file:
+        path: "{{ sv_transfer.path }}"
+        state: absent
+      delegate_to: localhost
+      become: false
+      when: sv_transfer.path is defined

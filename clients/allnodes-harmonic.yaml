@@ -7,3 +7,12 @@ release:
   default: 4.5.2
   tested:
     4.5.2: 4cefe7ca97a38c8838443ea392f5568c58b0fdd6080b67623719a1e151e80fdf
+source:  # used only with sv_patches
+  git: https://github.com/allnodes/solana-harmonic-jito.git
+  commits:
+    4.5.2: 0f5e1caa0a24b65423e2b41aec39361e6c6e8e77
+  programs: [agave-validator, harmonic-scheduler]
+  build: |
+    # As in .github/workflows/release.yml.
+    export CARGO_PROFILE_RELEASE_STRIP=debuginfo CARGO_PROFILE_RELEASE_LTO=thin CFLAGS=-O3 CXXFLAGS=-O3
+    cargo build --locked --release --bin agave-validator --bin harmonic-scheduler

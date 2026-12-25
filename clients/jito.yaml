@@ -5,6 +5,15 @@ release:
   default: 4.5.2
   tested:
     4.5.2: fee6de772f49e806528c0140afaf8aa28808ad123a965fc1f2fb9cc8270c64ab
+source:  # used only with sv_patches
+  git: https://github.com/jito-foundation/jito-solana.git
+  commits:
+    4.5.2: e3e2d5da83eae4c4f75c1766739006b7e307cf8d
+  programs: [agave-validator]
+  build: |
+    # As in the release script: these packages would switch development features on in the validator.
+    source scripts/agave-build-lists.sh
+    cargo build --locked --release --bin agave-validator --workspace "${DCOU_TAINTED_PACKAGES[@]/#/--exclude=}"
 options:
   commission_bps: {type: int, min: 0, max: 10000, default: 800}
 clusters:

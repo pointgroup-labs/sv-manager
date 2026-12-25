@@ -11,6 +11,7 @@
   pointgroup.sv_manager.plan:
     client_paths: "{{ sv_client_paths }}"
     builder_paths: "{{ sv_builder_paths }}"
+    patches_dir: "{{ sv_patches_dir }}"
     node:
       cluster: "{{ sv_cluster }}"
       user: "{{ sv_user }}"
@@ -22,6 +23,8 @@
       client_options: "{{ sv_client_options }}"
       client_url: "{{ sv_client_url }}"
       client_sha256: "{{ sv_client_sha256 }}"
+      client_commit: "{{ sv_client_commit }}"
+      patches: "{{ sv_patches }}"
       allow_untested: "{{ sv_allow_untested | bool }}"
       tpu: "{{ sv_tpu }}"
       flags: "{{ sv_flags }}"
@@ -44,4 +47,4 @@
 - name: Keep the plan
   ansible.builtin.set_fact:
     sv_plan: "{{ sv_resolved.plan }}"
-    sv_release_dir: "{{ sv_root }}/releases/{{ sv_resolved.plan.client }}-{{ sv_resolved.plan.version }}-{{ sv_resolved.plan.release.sha256[:12] }}"
+    sv_release_dir: "{{ sv_root }}/releases/{{ sv_resolved.plan.client }}-{{ sv_resolved.plan.version }}-{{ sv_resolved.plan.release.id }}"

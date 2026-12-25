@@ -1,5 +1,6 @@
 from ansible import context
 from ansible.plugins.action import ActionBase
+from ansible_collections.pointgroup.sv_manager.plugins.module_utils.patches import PatchError, read
 from ansible_collections.pointgroup.sv_manager.plugins.module_utils.resolver import (
     PlanError,
     load_definitions,
@@ -16,8 +17,15 @@ class ActionModule(ActionBase):
         try:
             if context.CLIARGS.get("start_at_task"):
                 raise PlanError(["--start-at-task would skip checks that later steps rely on"])
+            # Only these install. The others have to work on a machine that lacks the patches, too.
+            installs = context.CLIARGS["args"][0].rpartition(".")[2] in ("deploy", "migrate")
+            names = arguments["node"]["patches"] if installs else []
+            try:
+                node = {**arguments["node"], "patches": read(names, arguments["patches_dir"])}
+            except PatchError as error:
+                raise PlanError([str(error)]) from error
             result["plan"] = resolve(
-                arguments["node"],
+                node,
                 load_definitions(arguments["client_paths"], None),
                 load_definitions(arguments["builder_paths"], "builder.yaml"),
             )
@@ -27,5 +35,7 @@ class ActionModule(ActionBase):
             )
             return result
         result["plan"]["paths"] = [*arguments["client_paths"], *arguments["builder_paths"]]
+        if node["patches"]:
+            result["plan"]["paths"].append(arguments["patches_dir"])
         result["changed"] = False
         return result

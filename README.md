@@ -125,12 +125,13 @@ The Allnodes clients connect to servers of Allnodes, which can change some of th
 they run.
 
 `sv_flags` adds or overrides any validator flag. `make deploy` refuses flags the installed version does
-not know. All variables are listed in [`roles/*/meta/argument_specs.yml`](roles).
+not know. `sv_patches` runs the client with [your own patches](docs/patches.md). All variables are listed in [`roles/*/meta/argument_specs.yml`](roles).
 
 ## More
 
 - [Take over an existing validator](docs/migrating.md)
 - [Keep a second server ready](docs/failover.md)
+- [Run a client with your own patches](docs/patches.md)
 - [Keep your fleet in a private repository](docs/private-repository.md)
 - [Add a client or a block builder](docs/adding-a-builder.md)
 - [AI agents and JSON output](docs/agents.md)

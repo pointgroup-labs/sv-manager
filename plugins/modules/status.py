@@ -22,6 +22,7 @@ try:
         UNITS,
         VALIDATOR,
         as_running,
+        installed,
         process_of,
     )
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.solana import (
@@ -30,7 +31,7 @@ try:
         rpc,
     )
 except ImportError:  # unit tests import the file directly
-    from service import SIDECAR, UNITS, VALIDATOR, as_running, process_of
+    from service import SIDECAR, UNITS, VALIDATOR, as_running, installed, process_of
     from solana import RpcError, read_vote, rpc
 
 
@@ -119,9 +120,13 @@ def main():
     def unit(name):
         return module.run_command(["systemctl", "is-active", name])[1].strip()
 
+    client, version, patches = installed(f"{node['root']}/current") or ("unknown", "unknown", [])
     current, staged = link(f"{node['root']}/current"), link(f"{node['root']}/staged")
     report = {
         "service": unit(VALIDATOR),
+        "client": client,
+        "version": version,
+        "patches": patches,
         "bundle": current,
         "staged": staged,
         "restart_needed": staged != current,
@@ -131,6 +136,7 @@ def main():
     }
     lines = [
         f"validator: {report['service']}",
+        f"client: {client} {version}" + (f" with the patches {', '.join(patches)}" if patches else ""),
         f"bundle: {current}"
         + (f" ({staged} is staged, apply it with `make restart`)" if report["restart_needed"] else ""),
         f"after a restart: {report['boots_with']}",
