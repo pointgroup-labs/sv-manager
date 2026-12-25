@@ -179,6 +179,7 @@
       vars:
         sv_unit: sv-validator.service
         sv_restarts: 0
+        sv_stopped_at: "{{ sv_handover.stopped_at | default(0) }}"
         sv_way_back: "To return to {{ sv_legacy.unit }}: `make migrate-back {{ sv_make_args }}`."
 
     - name: Next step

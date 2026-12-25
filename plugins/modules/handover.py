@@ -146,6 +146,7 @@ def main():
     if node["sidecar"]:
         systemctl("disable", "--now", node["sidecar"], check=False)
     block(source)
+    stopped_at = time.time() if running else 0
     if running is not None:
         code, output, error = run_as_owner(module, old, "--ledger", node["ledger"], "exit", "--force")
         if code != 0 and os.path.exists(f"/proc/{old['pid']}"):
@@ -177,7 +178,9 @@ def main():
     if target == VALIDATOR:
         sync_sidecar(module, node["root"])
     start_sidecar(node["target_sidecar"])
-    module.exit_json(changed=True, done=True, ready=True, reason=reason, wait_seconds=0)
+    module.exit_json(
+        changed=True, done=True, ready=True, reason=reason, wait_seconds=0, stopped_at=stopped_at
+    )
 
 
 if __name__ == "__main__":

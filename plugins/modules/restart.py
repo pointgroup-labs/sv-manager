@@ -36,6 +36,7 @@ try:
         UNITS,
         VALIDATOR,
         as_running,
+        goes_back,
         process_of,
         run_as_owner,
         sync_sidecar,
@@ -120,7 +121,14 @@ def main():
     except (Refused, RpcError) as problem:
         module.fail_json(msg=f"Refused, nothing changed: {problem}", refusal="not_safe")
     if not ready or module.check_mode:
-        module.exit_json(changed=ready, restarted=False, ready=ready, reason=reason, wait_seconds=seconds)
+        module.exit_json(
+            changed=ready,
+            restarted=False,
+            ready=ready,
+            reason=reason,
+            wait_seconds=seconds,
+            warning=goes_back(old, f"{node['root']}/{target}") if running else "",
+        )
 
     signal.signal(signal.SIGHUP, signal.SIG_IGN)  # finish even if the SSH connection drops
     if os.path.exists(f"{UNITS}/{SIDECAR}"):
@@ -128,6 +136,7 @@ def main():
     point_link(current, target)
     install_unit()
 
+    stopped_at = time.time() if running else 0
     if running is None:
         code, output, error = module.run_command(["systemctl", "restart", VALIDATOR])
         if code != 0:
@@ -160,6 +169,7 @@ def main():
         ready=True,
         reason=reason,
         wait_seconds=0,
+        stopped_at=stopped_at,
         restarts=int(systemctl("show", "--property", "NRestarts", "--value", VALIDATOR)),
     )
 

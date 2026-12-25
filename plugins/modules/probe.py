@@ -1,6 +1,8 @@
 #!/usr/bin/python
 """Read whether the validator service runs and whether it has caught up."""
 
+import time
+
 DOCUMENTATION = r"""
 module: probe
 short_description: Read whether a validator runs and has caught up
@@ -41,6 +43,7 @@ def main():
         restarts=int(show("NRestarts") or 0),
         healthy=health == "ok",
         health=health,
+        now=time.time(),
     )
 
 

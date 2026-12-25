@@ -17,7 +17,7 @@ from foreign import (
     xdp,
 )
 from handover import judge
-from service import as_running, is_same_file
+from service import as_running, goes_back, is_same_file
 from solana import Refused
 
 OLD = {"--ledger": ["/l"], "--accounts": ["/a"], "--snapshots": ["/s"], "--identity": ["/k"]}
@@ -271,3 +271,19 @@ def test_a_dead_source_is_replaced_only_if_nobody_votes():
     with pytest.raises(Refused, match="elsewhere"):
         judge(node, None, idle=busy)
     assert judge(node, None, idle=lambda *_: None)[0] is True
+
+
+@pytest.mark.parametrize(
+    "old, new, back", [("4.5.2", "4.4.1", True), ("4.5.2", "4.5.1", False), ("4.4.1", "4.5.2", False)]
+)
+def test_going_back_a_release_line_is_slow(tmp_path, old, new, back):
+    def program(version):
+        return f"/opt/sv-manager/releases/allnodes-jito-{version}-0123456789ab/bin/agave-validator"
+
+    (tmp_path / "start.sh").write_text(f"exec {program(new)} --ledger /l")
+    assert bool(goes_back({"program": program(old), "argv": []}, tmp_path)) is back
+
+
+def test_a_validator_of_another_tool_has_no_known_release(tmp_path):
+    (tmp_path / "start.sh").write_text("exec /x")
+    assert goes_back({"program": "/usr/bin/agave-validator", "argv": []}, tmp_path) == ""

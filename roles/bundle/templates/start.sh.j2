@@ -1,4 +1,15 @@
 #!/bin/bash
 # Written by sv-manager. Change the inventory and run `make deploy` instead.
-exec {{ sv_release_dir }}/bin/{{ sv_plan.binary }}{% for word in sv_plan.argv %}{{ ' \\\n  ' if word.startswith('--') else ' ' }}{{ word | quote }}{% endfor %}
+{% if sv_plan.warm_start is not none %}
+# Start at once from the state that `exit` saved a moment ago. Each saved state gets one such try: after a crash
+# the validator starts the usual way and may download a snapshot.
+tried={{ (sv_ledger_dir ~ '/.sv-manager-warm-start') | quote }}
+[ -e "$tried" ] || touch -d @0 "$tried"
+if [ -s {{ (sv_ledger_dir ~ '/genesis.bin') | quote }} ] &&
+  [ -n "$(find {{ (sv_snapshots_dir ~ '/snapshots') | quote }} -mindepth 2 -maxdepth 2 -name {{ sv_plan.warm_start.marker }} -mmin -5 -newer "$tried" 2>/dev/null)" ]; then
+  touch "$tried"
+  set -- {{ sv_plan.warm_start.flags | join(' ') }}
+fi
+{% endif %}
+exec {{ sv_release_dir }}/bin/{{ sv_plan.binary }}{% for word in sv_plan.argv %}{{ ' \\\n  ' if word.startswith('--') else ' ' }}{{ word | quote }}{% endfor %} "$@"
 

@@ -43,7 +43,7 @@ chmod +x sidecar.sh && git add . && git -c user.name=t -c user.email=t@t commit 
 mkdir /srv/cluster && cd /srv/cluster && tar -xzf /srv/v1.tar.gz --strip-components 2 release/bin
 mv agave-validator cluster-rpc
 python3 -c 'print([3] * 64)' > other.json && python3 -c 'print([1] * 64)' > staked.json
-systemd-run --quiet --unit cluster-rpc /srv/cluster/cluster-rpc --ledger /srv/cluster --identity /srv/cluster/other.json \
+systemd-run --quiet --unit cluster-rpc /srv/cluster/cluster-rpc --ledger /srv/cluster --snapshots /srv/cluster --identity /srv/cluster/other.json \
   --authorized-voter /srv/cluster/staked.json --vote-account Vote111111111111111111111111111111111111111 --rpc-port 8900
 chmod -R a+rX /srv && git config --system --add safe.directory '*'
 IN
@@ -176,9 +176,16 @@ restart() {
   wait "$waiting" || fail "restart after the wait"
   expect "and restarts when the gap comes" "$(running_version) $(identity)" "2 $staked"
   expect "through the validator's own exit" "$(on cat /mnt/solana/ledger/exits)" exit
+  grep -q 'Healthy again about' "$work/out" || fail "the report says how long it took"
+  warm() { on bash -c 'grep -zc -- --no-snapshot-fetch /proc/$(systemctl show -P MainPID sv-validator)/cmdline' || true; }
+  expect "it starts from the saved state" "$(warm)" 1
+  on kill -9 "$(main_pid)"; sleep 3
+  expect "after a crash it starts the usual way" "$(warm)" 0
 
   on systemctl stop sv-validator
+  expect "systemctl stop saves the state too" "$(on grep -c exit /mnt/solana/ledger/exits)" 2
   sv restart "-e stub=2" || fail "restart of a stopped validator"
+  expect "so the next start is fast" "$(warm)" 1
   expect "a stopped validator is started" "$(on systemctl is-active sv-validator) $(identity)" "active $staked"
 
   on ln -sfn /etc/sv-manager/keys/staked.json /etc/sv-manager/keys/identity.json

@@ -48,6 +48,11 @@ flags:
   --full-rpc-api: true
   --wal-recovery-mode: skip_any_corrupted_record
   --poh-pinned-cpu-core: "{poh_core}"
+# `agave-validator exit` saves the state and leaves this file. These flags then skip about 15 s of
+# asking the cluster for snapshots.
+warm_start:
+  marker: fastboot_version
+  flags: [--no-genesis-fetch, --no-snapshot-fetch]
 # Agave turns XDP on by itself since 4.2, and crashes without the capabilities for it.
 xdp:
   disabled: {--no-xdp: true}

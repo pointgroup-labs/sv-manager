@@ -1,0 +1,4 @@
+#!/bin/bash
+# Written by sv-manager. systemd runs this for `systemctl stop` and before a reboot: `exit` saves the state,
+# so that the next start is fast. Without MAINPID the validator has ended already.
+[ -z "${MAINPID:-}" ] || exec {{ sv_release_dir }}/bin/{{ sv_plan.binary }} --ledger {{ sv_ledger_dir | quote }} exit --force

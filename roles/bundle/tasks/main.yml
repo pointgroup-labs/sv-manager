@@ -8,6 +8,7 @@
       forwards: "{{ sv_tpu.forwards_address if sv_tpu.mode == 'custom' else '@OWN_TPU_FORWARDS@' }}"
     sv_validator_files:
       start.sh: "{{ lookup('ansible.builtin.template', 'start.sh.j2') }}"
+      stop.sh: "{{ lookup('ansible.builtin.template', 'stop.sh.j2') }}"
       sv-validator.service: "{{ lookup('ansible.builtin.template', 'sv-validator.service.j2') }}"
     sv_sidecar_files: "{{ sv_sidecar_unit | combine(sv_sidecar_config if sv_plan.sidecar.config is defined else {}) }}"
     sv_sidecar_unit:

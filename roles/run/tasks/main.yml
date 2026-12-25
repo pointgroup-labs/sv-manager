@@ -25,6 +25,11 @@
   ansible.builtin.debug:
     msg: "{{ 'Can restart now' if sv_moment.ready else 'Has to wait' }}: {{ sv_moment.reason }}."
 
+- name: Warn about a slow start
+  ansible.builtin.debug:
+    msg: "{{ sv_moment.warning }}."
+  when: sv_moment.warning | length > 0
+
 - name: Refuse a wait that is too long
   ansible.builtin.assert:
     that: sv_moment.ready or sv_moment.wait_seconds < sv_restart_wait_minutes | int * 60
@@ -50,5 +55,6 @@
   vars:
     sv_unit: sv-validator.service
     sv_restarts: "{{ sv_restarted.restarts }}"
+    sv_stopped_at: "{{ sv_restarted.stopped_at }}"
     sv_way_back: Correct the settings or restore the old ones, then run `make deploy` and `make restart`.
   when: not ansible_check_mode

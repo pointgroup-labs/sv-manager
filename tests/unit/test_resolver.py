@@ -92,6 +92,11 @@ def test_unpinned_poh_still_owns_core_zero():
     assert "core 0" in text
 
 
+def test_the_operator_can_decide_about_snapshots():
+    assert "--no-snapshot-fetch" in plan()["warm_start"]["flags"]
+    assert plan(flags={"--no-snapshot-fetch": True})["warm_start"] is None
+
+
 def test_incompatible_version_is_rejected_even_when_untested_is_allowed():
     options = {"relay_addrs": ["tcp://r:1"], "connector_core": 3}
     text = problems(

@@ -11,6 +11,9 @@ StartLimitIntervalSec=0
 User={{ sv_user }}
 EnvironmentFile={{ sv_root }}/current/environment
 ExecStart={{ sv_root }}/current/start.sh
+# Falls back to SIGTERM when the validator does not answer.
+ExecStop=-{{ sv_root }}/current/stop.sh
+TimeoutStopSec=120
 Restart=always
 RestartSec=1
 LimitNOFILE=1000000

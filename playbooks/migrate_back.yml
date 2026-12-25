@@ -71,6 +71,7 @@
       vars:
         sv_unit: "{{ sv_origin.unit }}"
         sv_restarts: 0
+        sv_stopped_at: "{{ sv_handover.stopped_at | default(0) }}"
         sv_way_back: ""
       when: not ansible_check_mode
 

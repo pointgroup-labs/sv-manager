@@ -42,6 +42,9 @@ if "set-identity" in argv:
     sys.exit()
 
 if "exit" in argv:
+    state = pathlib.Path((ledger / "snapshots-dir").read_text()) / "snapshots/1"
+    state.mkdir(parents=True, exist_ok=True)
+    (state / "fastboot_version").write_text("5.0.0")
     os.kill(int((ledger / "pid").read_text()), signal.SIGTERM)
     (ledger / "exits").open("a").write("exit\n")
     sys.exit()
@@ -50,6 +53,8 @@ if (ledger / "crash").exists():
     sys.exit("crashed on request")
 signal.signal(signal.SIGUSR1, lambda *_: (ledger / "reopened").write_text("yes"))
 (ledger / "pid").write_text(str(os.getpid()))
+(ledger / "genesis.bin").write_text("G")
+(ledger / "snapshots-dir").write_text(value("--snapshots"))
 running.write_text(pubkey(value("--identity")))
 staked = pubkey(value("--authorized-voter"))
 

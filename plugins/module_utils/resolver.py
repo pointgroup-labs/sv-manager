@@ -15,7 +15,7 @@ CORES = re.compile(r"\d+(-\d+)?(,\d+(-\d+)?)*")
 ADDRESS = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
 CLIENT_KEYS = {
     "abstract", "binary", "clusters", "dir", "extends", "flags", "forbidden_flags", "identify", "options",
-    "release", "tpu_modes", "xdp", "xdp_over_bonds",
+    "release", "tpu_modes", "warm_start", "xdp", "xdp_over_bonds",
 }  # fmt: skip
 BUILDER_KEYS = {
     "chrony", "clients", "clusters", "default_client", "dir", "flags", "forbidden_flags", "options",
@@ -141,6 +141,7 @@ def resolve(node, clients, builders):
         "builder_dir": builder["dir"],
         "argv": _argv(flags),
         "chrony": builder.get("chrony"),
+        "warm_start": _warm_start(client, flags),
         "sidecar": _sidecar(builder, params),
         "sidecar_processes": {_process(d["sidecar"]): name for name, d in builders.items() if "sidecar" in d},
         "xdp": {**node["xdp"], "over_bonds": client.get("xdp_over_bonds", False)}
@@ -180,6 +181,12 @@ def _check_node(node, params, client, problems):
             )
         elif flag in own:
             problems.append(f"sv_flags: use sv_{own[flag]} instead of {flag}")
+
+
+def _warm_start(client, flags):
+    """Return the client's settings, unless the operator decides about one of the flags."""
+    warm = client.get("warm_start")
+    return None if warm is None or set(warm["flags"]) & set(flags) else warm
 
 
 def _process(sidecar):

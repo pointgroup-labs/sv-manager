@@ -73,7 +73,7 @@
     quiet: true
   vars:
     sv_known_flags: "{{ sv_help.stdout | regex_findall('--[a-z0-9][a-z0-9-]*') | unique }}"
-    sv_unknown_flags: "{{ sv_plan.argv | select('match', '^--[a-z]') | unique | difference(sv_known_flags) }}"
+    sv_unknown_flags: "{{ (sv_plan.argv + (sv_plan.warm_start or {}).get('flags', [])) | select('match', '^--[a-z]') | unique | difference(sv_known_flags) }}"
 
 - name: Use the sidecar that comes with the client
   ansible.builtin.set_fact:

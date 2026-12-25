@@ -1,5 +1,5 @@
 ---
-# Inputs: sv_unit, sv_restarts (its NRestarts right after the start), sv_way_back
+# Inputs: sv_unit, sv_restarts (its NRestarts right after the start), sv_way_back, sv_stopped_at (0 if it did not run)
 - name: Give a new validator time to fail
   ansible.builtin.pause:
     seconds: 20
@@ -12,8 +12,8 @@
     unit: "{{ sv_unit }}"
   register: sv_probe
   until: sv_probe.healthy or not sv_wait_healthy | bool or sv_probe.restarts > sv_restarts | int
-  retries: 360
-  delay: 10
+  retries: 720
+  delay: 5
   failed_when: false
 
 - name: Check that it runs
@@ -33,3 +33,8 @@
   ansible.builtin.debug:
     msg: "The validator runs and is catching up, see `make status {{ sv_make_args }}`."
   when: not sv_probe.healthy
+
+- name: Say how long it was away
+  ansible.builtin.debug:
+    msg: "Healthy again about {{ (sv_probe.now - sv_stopped_at | float) | round | int }} s after it stopped."
+  when: sv_probe.healthy and sv_stopped_at | float > 0

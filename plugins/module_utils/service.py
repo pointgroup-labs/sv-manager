@@ -1,7 +1,9 @@
 """Act on a validator's systemd units and on the process behind them."""
 
 import os
+import pathlib
 import pwd
+import re
 import shutil
 import tempfile
 
@@ -38,6 +40,24 @@ def as_running(node, process):
         pubkey(flags["--vote-account"][0]) if flags.get("--vote-account") else node.get("vote_account")
     )
     return node
+
+
+def release_version(text):
+    """Return the version in a path below `releases/`, or None."""
+    found = re.search(r"/releases/[^/\s]*?-(\d+\.\d+\.\d+[\w.-]*)-[0-9a-f]{12}/", text)
+    return found[1] if found else None
+
+
+def goes_back(process, bundle):
+    """Say so if `bundle` starts an older release line, which may not read the newer saved state."""
+    old = release_version(process["program"]) or release_version(" ".join(process["argv"]))
+    new = release_version(pathlib.Path(bundle, "start.sh").read_text())
+    if old and new and [int(n) for n in new.split(".")[:2]] < [int(n) for n in old.split(".")[:2]]:
+        return (
+            f"This goes back from {old} to {new}. An older release often cannot read what a newer one saved. "
+            "It then unpacks a snapshot, which takes minutes longer"
+        )
+    return ""
 
 
 def is_same_file(program, image):
