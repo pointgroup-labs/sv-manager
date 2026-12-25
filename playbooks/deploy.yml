@@ -36,6 +36,9 @@
           {% endif %}
           - copy the identity of this host from {{ sv_local_keys_dir }}
           - start the validator, unstaked
+          {% if sv_metrics_url | default('', true) %}
+          - install Alloy and solana-exporter and send metrics to {{ sv_metrics_url | urlsplit('hostname') }}
+          {% endif %}
       when: ansible_check_mode and not sv_current.stat.exists
 
     - name: Stop the preview here
@@ -55,6 +58,11 @@
       vars:
         sv_wait_healthy: false
       when: not sv_current.stat.exists and not ansible_check_mode
+
+    # Last, so that a problem with metrics cannot stop anything else.
+    - name: Send metrics
+      ansible.builtin.include_role:
+        name: metrics
 
     - name: Next step
       ansible.builtin.debug:

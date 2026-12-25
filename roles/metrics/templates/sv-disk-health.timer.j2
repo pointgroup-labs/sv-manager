@@ -1,0 +1,10 @@
+# Written by sv-manager
+[Unit]
+Description=Read the health of the NVMe disks every 10 minutes
+
+[Timer]
+OnActiveSec=5
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target

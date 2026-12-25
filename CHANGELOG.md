@@ -14,6 +14,7 @@ A rewrite. `make migrate` takes over a validator set up by v1; v1 stays at the t
 - `make hotswap` moves voting to a second server within seconds, together with the votes already cast.
 - `make activate` replaces a dead server even without its vote history, once old votes no longer matter.
 - `make doctor` finds what costs a validator its rewards, or soon will, and exits with an error if it finds a problem.
+- `sv_metrics_url` sends metrics to Grafana Cloud or any Prometheus. A dashboard and alert rules are in `monitoring/`.
 - XDP with `sv_xdp`, environment variables with `sv_environment`.
 - `sv_patches` compiles the client with your own patches, next to the validator or on `sv_build_host`.
 - A misspelled variable, an identity exchanged by accident and an impossible setting are refused.

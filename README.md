@@ -75,6 +75,19 @@ one after another. Every command can be repeated. `ENV=mainnet` switches from te
 changes there need a preview first: `DRYRUN=1` shows what would change and ends with a code, and
 `CONFIRM=<code>` does exactly that.
 
+## Monitoring
+
+Three settings send the metrics of a host to Grafana Cloud, whose free plan is enough for about three servers, or to a
+Prometheus of your own:
+
+```yaml
+sv_metrics_url: https://<host>/api/prom/push
+sv_metrics_user: "123456"
+sv_metrics_token: "{{ lookup('env', 'GRAFANA_TOKEN') }}"
+```
+
+A dashboard and 17 alert rules are included. [Set it up](docs/monitoring.md) in a few minutes.
+
 ## AI agents
 
 Agents that read [`AGENTS.md`](AGENTS.md) or [Agent Skills](https://agentskills.io), such as Codex, Cursor and

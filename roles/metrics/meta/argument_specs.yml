@@ -1,0 +1,8 @@
+---
+argument_specs:
+  main:
+    short_description: Send metrics of the validator and its host to Grafana Cloud or another Prometheus
+    options:
+      sv_metrics_url: {type: str, default: "", description: "Where to send metrics (Prometheus remote write). Empty: none, and nothing is installed."}
+      sv_metrics_user: {type: str, default: "", description: "User name there. Leave it empty if the token goes alone."}
+      sv_metrics_token: {type: str, default: "", no_log: true, description: "Token or password there. It should only be able to write metrics."}

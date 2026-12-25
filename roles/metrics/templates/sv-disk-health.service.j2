@@ -1,0 +1,14 @@
+# Written by sv-manager
+[Unit]
+Description=Read the health of the NVMe disks
+
+[Service]
+Type=oneshot
+# As root, which the kernel requires for this question.
+ExecStart=/usr/bin/python3 -I {{ sv_metrics_dir }}/nvme.py {{ sv_disk_health_dir }}/nvme.prom
+Slice=sv-metrics.slice
+ProtectSystem=strict
+ReadWritePaths={{ sv_disk_health_dir }}
+InaccessiblePaths=-{{ sv_keys_dir }}
+PrivateNetwork=yes
+CPUSchedulingPolicy=idle

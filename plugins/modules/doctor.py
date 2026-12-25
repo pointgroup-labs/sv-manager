@@ -1,9 +1,6 @@
 #!/usr/bin/python
 """Judge the state of one node: what already costs rewards, and what soon will."""
 
-import ctypes
-import fcntl
-import glob
 import os
 import pathlib
 import re
@@ -27,6 +24,11 @@ author: Point Group Labs (@pointgroup-labs)
 try:
     from ansible.module_utils.basic import AnsibleModule
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.foreign import parse, pubkey
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.nvme import (
+        controllers,
+        health,
+        read_log,
+    )
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.service import (
         SIDECAR,
         VALIDATOR,
@@ -35,6 +37,8 @@ try:
     )
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.solana import RpcError, rpc
 except ImportError:  # unit tests import the file directly
+    from nvme import controllers, health, read_log
+
     from foreign import parse, pubkey
     from service import SIDECAR, VALIDATOR, as_running, process_of
     from solana import RpcError, rpc
@@ -183,12 +187,11 @@ def check_disks(usage):
 
 
 def check_wear(name, log):
-    """Judge an NVMe health log (page 2, NVM Express base specification)."""
-    warning, spare, spare_limit, used = log[0], log[3], log[4], log[5]
-    text = f"{name} has used {used} % of its rated writes, {spare} % spare blocks are left"
-    if warning & 0b1101 or spare < spare_limit:  # spare blocks low, unreliable, or read-only
+    disk = health(log)
+    text = f"{name} has used {disk['used']} % of its rated writes, {disk['spare']} % spare blocks are left"
+    if disk["failing"]:
         return "problem", f"{text}. The disk reports a failure, replace it"
-    return ("warning" if used >= WORN_OUT else "ok"), text
+    return ("warning" if disk["used"] >= WORN_OUT else "ok"), text
 
 
 def check_clock(synchronised):
@@ -203,51 +206,6 @@ def check_cpu(modes):
     if slow:
         return "warning", f"the CPU saves power (governor {', '.join(slow)}), set it to `performance`"
     return "ok", "the CPU runs for performance"
-
-
-class AdminCommand(ctypes.Structure):
-    """`struct nvme_admin_cmd` of linux/nvme_ioctl.h."""
-
-    _fields_ = [
-        ("opcode", ctypes.c_uint8),
-        ("flags", ctypes.c_uint8),
-        ("reserved", ctypes.c_uint16),
-        ("namespace", ctypes.c_uint32),
-        ("cdw2", ctypes.c_uint32),
-        ("cdw3", ctypes.c_uint32),
-        ("metadata", ctypes.c_uint64),
-        ("address", ctypes.c_uint64),
-        ("metadata_length", ctypes.c_uint32),
-        ("length", ctypes.c_uint32),
-        *((f"cdw{n}", ctypes.c_uint32) for n in range(10, 16)),
-        ("timeout_ms", ctypes.c_uint32),
-        ("result", ctypes.c_uint32),
-    ]
-
-
-NVME_ADMIN_COMMAND = 0xC0484E41  # _IOWR('N', 0x41, struct nvme_admin_cmd)
-GET_LOG_PAGE, HEALTH_LOG, ALL_NAMESPACES = 0x02, 0x02, 0xFFFFFFFF
-
-
-def read_wear(device):
-    """Return the health log of an NVMe controller. Saves the host a package for it."""
-    log = ctypes.create_string_buffer(512)
-    command = AdminCommand(
-        opcode=GET_LOG_PAGE,
-        namespace=ALL_NAMESPACES,
-        address=ctypes.addressof(log),
-        length=len(log),
-        cdw10=(len(log) // 4 - 1) << 16 | HEALTH_LOG,
-        timeout_ms=5000,
-    )
-    descriptor = os.open(device, os.O_RDONLY)
-    try:
-        status = fcntl.ioctl(descriptor, NVME_ADMIN_COMMAND, command)
-    finally:
-        os.close(descriptor)
-    if status:
-        raise OSError(f"{device} answered with NVMe status {status:#x}")
-    return log.raw
 
 
 def read_usage(paths):
@@ -382,12 +340,9 @@ def main():
     ]
     if status["sidecar"]:
         checks.insert(1, ("sidecar", lambda: check_sidecar(status["sidecar"], enabled(SIDECAR))))
-    for device in sorted(glob.glob("/dev/nvme[0-9]*")):
-        if re.fullmatch(r"/dev/nvme\d+", device):
-            name = os.path.basename(device)
-            checks.append(
-                (f"disk {name}", lambda device=device, name=name: check_wear(name, read_wear(device)))
-            )
+    for device in controllers():
+        name = os.path.basename(device)
+        checks.append((f"disk {name}", lambda device=device, name=name: check_wear(name, read_log(device))))
     modes = read_cpu_modes()
     if modes:  # a virtual machine has none
         checks.append(("cpu", lambda: check_cpu(modes)))

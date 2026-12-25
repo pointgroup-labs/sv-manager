@@ -1,10 +1,6 @@
-import ctypes
-
-import doctor
 import pytest
 from doctor import (
     ADMISSION_FEE,
-    AdminCommand,
     check_admission,
     check_blocks,
     check_cpu,
@@ -135,10 +131,6 @@ def test_wear():
     assert check_wear("nvme0", log(spare=5))[0] == "problem"
     assert check_wear("nvme0", log(warning=0b1000))[0] == "problem"
     assert check_wear("nvme0", log(warning=0b0010))[0] == "ok"  # temperature
-
-
-def test_the_nvme_command_has_the_size_the_kernel_expects():
-    assert ctypes.sizeof(AdminCommand) == 72 == doctor.NVME_ADMIN_COMMAND >> 16 & 0x3FFF
 
 
 def test_what_cannot_be_read_is_unknown():

@@ -1,0 +1,50 @@
+---
+- name: Check the settings for metrics
+  ansible.builtin.assert:
+    that: item.ok
+    fail_msg: "{{ item.problem }}"
+    quiet: true
+  loop:
+    - ok: "{{ sv_metrics_url is match('https?://[^/]+/') }}"
+      problem: "sv_metrics_url has to be a full address such as https://<host>/api/prom/push."
+    - ok: "{{ sv_metrics_user | length == 0 or sv_metrics_token | length > 0 }}"
+      problem: "sv_metrics_token is empty. If it comes from an environment variable, set that where you run `make`."
+    - ok: "{{ sv_metrics_token | length == 0 or sv_metrics_url is match('https://|http://(127\\.0\\.0\\.1|localhost)[:/]') }}"
+      problem: "sv_metrics_url has to start with https://, or sv_metrics_token would cross the network in the clear."
+  loop_control:
+    label: "{{ item.problem if not item.ok else 'ok' }}"
+  vars: {sv_refusal: invalid_settings}
+
+# An empty write request, so nothing is stored. Without it a wrong token would only show up as an empty dashboard.
+- name: Ask the receiver whether it accepts metrics
+  ansible.builtin.uri:
+    url: "{{ sv_metrics_url }}"
+    method: POST
+    body: "\0"
+    headers: >-
+      {{ {'Content-Type': 'application/x-protobuf', 'Content-Encoding': 'snappy', 'X-Prometheus-Remote-Write-Version': '0.1.0'}
+         | combine({'Authorization': sv_authorization} if sv_metrics_token | length > 0 else {}) }}
+    status_code: "{{ range(100, 600) | list }}"
+    follow_redirects: none
+  vars:
+    sv_authorization: >-
+      {{ 'Basic ' ~ (sv_metrics_user ~ ':' ~ sv_metrics_token) | b64encode if sv_metrics_user | length > 0
+      else 'Bearer ' ~ sv_metrics_token }}
+  no_log: true
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  register: sv_receiver
+
+- name: Require a receiver that accepts metrics
+  ansible.builtin.assert:
+    # 400: some receivers refuse an empty request, but only after they accepted the token.
+    that: sv_answer in [200, 202, 204, 400]
+    fail_msg: >-
+      {{ sv_metrics_url }} does not accept metrics from this host: {{ {
+        '-1': 'no connection', '401': 'wrong user or token (401)', '403': 'the token may not write metrics (403)',
+        '404': 'wrong address (404)'}.get(sv_answer | string, 'it answered ' ~ sv_answer) }}.
+    quiet: true
+  vars:
+    sv_refusal: invalid_settings
+    sv_answer: "{{ sv_receiver.status | default(-1) | int }}"

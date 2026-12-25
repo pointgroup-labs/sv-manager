@@ -1,0 +1,150 @@
+---
+- name: Check the receiver
+  ansible.builtin.include_tasks: check.yml
+
+- name: Look for the programs
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: ["{{ sv_alloy_binary }}", "{{ sv_exporter_binary }}"]
+  register: sv_metrics_programs
+
+- name: Install Alloy
+  when: not sv_metrics_programs.results[0].stat.exists and not ansible_check_mode
+  block:
+    - name: Create a download directory
+      ansible.builtin.tempfile:
+        path: "{{ sv_root }}/releases"
+        prefix: .partial-
+        state: directory
+      register: sv_alloy_partial
+
+    - name: Install unzip
+      ansible.builtin.apt:
+        name: unzip
+        update_cache: true
+        cache_valid_time: 3600
+      environment:
+        NEEDRESTART_SUSPEND: "1"
+
+    - name: Download and verify it
+      ansible.builtin.get_url:
+        url: "https://github.com/grafana/alloy/releases/download/v{{ sv_alloy.version }}/{{ sv_alloy_name }}.zip"
+        checksum: "sha256:{{ sv_alloy.sha256[ansible_facts.architecture] }}"
+        dest: "{{ sv_alloy_partial.path }}/alloy.zip"
+        mode: "0644"
+        timeout: 60
+      register: sv_alloy_download
+      until: sv_alloy_download is succeeded
+      retries: 3
+      delay: 5
+
+    - name: Unpack it
+      ansible.builtin.unarchive:
+        src: "{{ sv_alloy_partial.path }}/alloy.zip"
+        dest: "{{ sv_alloy_partial.path }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Put it in place
+      ansible.builtin.command:
+        cmd: "mv {{ sv_alloy_partial.path }}/{{ sv_alloy_name }} {{ sv_alloy_binary }}"
+        creates: "{{ sv_alloy_binary }}"
+  always:
+    - name: Remove the download directory
+      ansible.builtin.file:
+        path: "{{ sv_alloy_partial.path }}"
+        state: absent
+      when: sv_alloy_partial.path is defined
+
+- name: Install solana-exporter
+  when: not sv_metrics_programs.results[1].stat.exists and not ansible_check_mode
+  block:
+    - name: Compile it
+      ansible.builtin.include_role:
+        name: release
+        tasks_from: build
+      vars:
+        sv_build:
+          id: "{{ sv_exporter_binary | basename }}"
+          name: solana-exporter
+          git: "{{ sv_exporter.git }}"
+          commit: "{{ sv_exporter.commit }}"
+          script: "{{ sv_exporter.build }}"
+          artifacts: [target/solana-exporter]
+          patches: []
+          free_gb: 2
+
+    - name: Put the exporter in place
+      ansible.builtin.copy:
+        src: "{{ sv_built_dir }}/solana-exporter"
+        dest: "{{ sv_exporter_binary }}"
+        remote_src: true
+        mode: "0755"
+
+- name: Create the user that reads and sends metrics
+  ansible.builtin.user:
+    name: sv-metrics
+    system: true
+    home: /var/lib/sv-metrics
+    create_home: false
+    shell: /usr/sbin/nologin
+
+- name: Create the directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: ["{{ sv_metrics_dir }}", "{{ sv_disk_health_dir }}"]
+
+- name: Store the token
+  ansible.builtin.copy:
+    content: "{{ sv_metrics_token }}"
+    dest: "{{ sv_metrics_dir }}/token"
+    group: "{{ 'root' if ansible_check_mode else 'sv-metrics' }}"  # a preview has not created the user
+    mode: "0640"
+  no_log: true
+  notify: Restart the sender
+
+- name: Write what Alloy collects
+  ansible.builtin.template:
+    src: config.alloy.j2
+    dest: "{{ sv_metrics_dir }}/config.alloy"
+    mode: "0644"
+    validate: "{{ omit if ansible_check_mode else sv_alloy_binary ~ ' validate %s' }}"
+  notify: Restart the sender
+
+- name: Install the reader of NVMe health
+  ansible.builtin.copy:
+    src: "{{ role_path }}/../../plugins/module_utils/nvme.py"
+    dest: "{{ sv_metrics_dir }}/nvme.py"
+    mode: "0644"
+
+- name: Write the units
+  ansible.builtin.template:
+    src: "{{ item.unit }}.j2"
+    dest: "/etc/systemd/system/{{ item.unit }}"
+    mode: "0644"
+  loop:
+    - {unit: sv-metrics.slice, restart: Restart the sender}
+    - {unit: sv-metrics.service, restart: Restart the sender}
+    - {unit: sv-exporter.service, restart: Restart the exporter}
+    - {unit: sv-disk-health.service, restart: []}
+    - {unit: sv-disk-health.timer, restart: []}
+  loop_control:
+    label: "{{ item.unit }}"
+  register: sv_metrics_units
+  notify: "{{ item.restart }}"
+
+- name: Start them
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+    daemon_reload: "{{ sv_metrics_units is changed }}"
+  loop: [sv-exporter.service, sv-disk-health.timer, sv-metrics.service]
+  when: not ansible_check_mode
+
+- name: Apply the changes
+  ansible.builtin.meta: flush_handlers

@@ -1,0 +1,15 @@
+Slice=sv-metrics.slice
+User=sv-metrics
+PrivateTmp=yes
+ProtectSystem=strict
+InaccessiblePaths=-{{ sv_keys_dir }}
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectHome=read-only
+CPUSchedulingPolicy=idle
+IOSchedulingClass=idle
+# Out of memory, the kernel ends this and not the validator.
+OOMScoreAdjust=1000
+# It ends while the validator does not answer.
+Restart=always
+RestartSec=10

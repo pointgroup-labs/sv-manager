@@ -138,6 +138,16 @@ Votes cost no transaction fees any more. Instead, each epoch starts by burning 0
 One that cannot pay, or has no BLS key, is left out of the epoch after it. So `doctor` counts how many epochs the
 balance lasts, without counting on income.
 
+## Metrics
+
+With `sv_metrics_url`, a host pushes its metrics, so no port is open and no database runs next to the validator.
+`sv-exporter.service` reads the validator, and `sv-metrics.service` (Alloy) reads the exporter and the host and sends
+both. The host sends numbers only; the limits are in `monitoring/alerts.yml`, where they can change without a deploy.
+
+Both run as users of their own that cannot open the keys, in a slice with at most one CPU and 1 GB of memory. The
+kernel gives them time only when nothing else wants it, and ends them first when memory runs out. `make deploy` sets
+them up last and asks the receiver first, because a wrong token would otherwise only show as an empty dashboard.
+
 ## Disks
 
 sv-manager formats only the devices listed in `sv_disks`, and never one that holds a file
@@ -155,7 +165,7 @@ system, a partition table or a mount.
 
 - Unit tests cover the resolver, the decisions of activation, restart, migration, status and doctor, and
   that the documents name only commands, variables and reasons that exist.
-- Thirteen scenarios run against a stub validator in systemd containers of their own. A repeated
+- Fourteen scenarios run against a stub validator in systemd containers of their own. A repeated
   deploy must change nothing.
 - On an x86-64 runner, the real client binary must accept the rendered flags.
 - Before a release, a testnet server must go from clean Ubuntu to a caught-up node.

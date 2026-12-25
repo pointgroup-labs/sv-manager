@@ -23,13 +23,15 @@ jobs:
         with: {python-version: "3.13", cache: pip, cache-dependency-path: requirements-dev.txt}
       - run: pip install -r requirements-dev.txt
       - run: make install lint test
+      - name: Test the alert rules
+        run: docker run --rm --entrypoint promtool -v "$PWD:/repo:ro" -w /repo/tests prom/prometheus:v3.17.0 test rules alerts.yml
 
   container:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        scenario: [lifecycle, activate, restart, port, migrate, settings, sidecar, host, agent, doctor, hotswap, failover, patches]
+        scenario: [lifecycle, activate, restart, port, migrate, settings, sidecar, host, agent, doctor, metrics, hotswap, failover, patches]
         host: [{ansible: "2.18.*", ubuntu: "2204"}, {ansible: "2.22.*", ubuntu: "2404"}]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

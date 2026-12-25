@@ -81,7 +81,8 @@ class Rpc(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_POST(self):
-        method = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["method"]
+        asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        method = asked["method"]
         poor = pathlib.Path("/tmp/poor").exists()
         slot = int(time.time() * 3)
         identity = running.read_text()
@@ -102,6 +103,9 @@ class Rpc(http.server.BaseHTTPRequestHandler):
                   "getAccountInfo": {"value": {"lamports": 5 * 10**8 if poor else 10**10, "space": 3762,
                                                "data": {"parsed": {"info": vote}}}},
                   "getMinimumBalanceForRentExemption": 10**7, "getBalance": {"value": 10**10},
+                  "getMultipleAccounts": {"value": [{"lamports": 10**10, "data": {"parsed": {"info": vote}}}]},
+                  "getVersion": {"solana-core": "4.5.1"}, "minimumLedgerSlot": 1, "getFirstAvailableBlock": 1,
+                  "getInflationReward": [], "getBlock": {"rewards": [], "transactions": []},
                   "getBlockProduction": {"value": {"byIdentity": {staked: [40, 40]}}},
                   "getVoteAccounts": {"current": [account], "delinquent": []}}[method]
         answer = {"result": result}

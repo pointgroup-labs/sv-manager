@@ -1,5 +1,5 @@
 #!/bin/bash
-# One scenario against a systemd container with a stub validator: lifecycle, activate, restart, port, migrate, settings, sidecar, host, agent, doctor, hotswap, failover or patches.
+# One scenario against a systemd container with a stub validator: lifecycle, activate, restart, port, migrate, settings, sidecar, host, agent, doctor, metrics, hotswap, failover or patches.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 scenario=$1
@@ -500,6 +500,70 @@ PY
   on systemctl stop cluster-rpc
   judged service=problem votes=unknown admission=unknown
   step "a check that cannot be made is no success"
+}
+
+# The real collectors send to a real Prometheus, which shares the network of the host.
+metrics() {
+  mkdir "$work/prometheus"
+  echo 'global: {}' > "$work/prometheus/prometheus.yml"
+  # The password is `secret-token`.
+  echo 'basic_auth_users: {sv: "$2y$05$bN7SKQBR8qrOBE0I72GSluUsdutn1luP8AWUS5Ufju1bk6OyW63Gy"}' > "$work/prometheus/web.yml"
+  docker run -d --name "$name-b" --network "container:$name" -v "$work/prometheus:/etc/prometheus:ro" prom/prometheus:v3.17.0 \
+    --config.file=/etc/prometheus/prometheus.yml --web.config.file=/etc/prometheus/web.yml --web.enable-remote-write-receiver >/dev/null
+  query() { on curl -s -u sv:secret-token --data-urlencode "query=$1" http://127.0.0.1:9090/api/v1/query |
+    python3 -c 'import json, sys; print(" ".join(r["value"][1] for r in json.load(sys.stdin)["data"]["result"]))'; }
+  to() { echo "{\"sv_metrics_url\": \"$1/api/v1/write\", \"sv_metrics_user\": \"sv\", \"sv_metrics_token\": \"$2\"}" > "$work/metrics.json"; }
+  local with="-e @$work/metrics.json"
+
+  sv deploy || fail "deploy without metrics"
+  on test -e /etc/sv-manager/metrics && fail "installed without a URL"
+  step "nothing is installed without a URL"
+  to http://127.0.0.1:9090 wrong-token
+  sv deploy "$with" && fail "a wrong token was accepted"
+  grep -q 'wrong user or token (401)' "$work/out" || fail "refusal names the token"
+  to http://192.0.2.1:9090 secret-token
+  sv deploy "$with" && fail "the token would cross the network in the clear"
+  grep -q 'https://' "$work/out" || fail "refusal names https"
+  on test -e /etc/sv-manager/metrics && fail "installed after a refusal"
+  step "a wrong receiver is refused before anything is installed"
+
+  to http://127.0.0.1:9090 secret-token
+  sv deploy "$with" DRYRUN=1 || fail "preview with metrics"
+  on test -e /etc/sv-manager/metrics && fail "a preview installed something"
+  grep -q 'secret-token' "$work/out" && fail "the preview shows the token"
+  step "a preview changes nothing and hides the token"
+  pid=$(main_pid)
+  sv deploy "$with" || fail "deploy with metrics"
+  grep -q 'secret-token' "$work/out" && fail "the output shows the token"
+  on bash -c 'grep -l secret-toke[n] /proc/[0-9]*/cmdline' | grep . && fail "a command line shows the token"
+  expect "the validator is not touched" "$(main_pid)" "$pid"
+  sv deploy "$with" || fail "second deploy with metrics"
+  grep -Eq 'changed=0 ' "$work/out" || fail "second deploy with metrics changed something"
+  step "second deploy with metrics changes nothing"
+  for _ in {1..40}; do
+    [ "$(query 'solana_validator_delinquent')" ] && [ "$(query 'node_load1')" ] && break
+    sleep 5
+  done
+  expect "the vote account's balance arrives" "$(query 'solana_account_balance{validator="node",cluster="testnet",address=~"Vote.+"}')" 10
+  expect "the state of the service arrives" "$(query 'node_systemd_unit_state{name="sv-validator.service",state="active"}')" 1
+  expect "the health of the disks is read" "$(query 'node_textfile_scrape_error')" 0
+  query 'count({validator="node"})' > "$work/series"
+  step "$(cat "$work/series") series per host"
+  on curl -s -u sv:secret-token -G --data-urlencode 'match[]={validator="node"}' http://127.0.0.1:9090/api/v1/label/__name__/values > "$work/names"
+  # A container has no NVMe disk, and this validator produced no block.
+  python3 - "$work/names" monitoring/*.* <<'PY' || fail "the dashboard or an alert uses a metric that never arrives"
+import json, re, sys
+known = set(json.load(open(sys.argv[1]))["data"]) | {"solana_validator_fee_rewards", "solana_exporter"}
+used = {name for path in sys.argv[2:] for name in re.findall(r"\b(?:solana|node)_[a-z0-9_]+\b", open(path).read())}
+missing = used - known
+sys.exit(f"missing: {missing}" if missing or not used else 0)
+PY
+  step "every metric of the dashboard and the alerts arrives"
+
+  sv deploy "" DRYRUN=1 || fail "preview without metrics"
+  sv deploy || fail "deploy without metrics again"
+  expect "without the URL everything is removed" \
+    "$(on bash -c 'ls -d /etc/sv-manager/metrics /etc/systemd/system/sv-{metrics,exporter,disk}* 2>/dev/null; systemctl is-active sv-metrics sv-exporter' | sort -u)" inactive
 }
 
 ledger=/mnt/solana/ledger

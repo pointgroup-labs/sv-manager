@@ -1,0 +1,131 @@
+# Alert rules for Prometheus, Mimir and Grafana Cloud. docs/monitoring.md says how to load them.
+# `make doctor` uses the same limits.
+groups:
+  - name: sv-manager
+    interval: 1m
+    rules:
+      - alert: ServerSilent
+        expr: last_over_time(up{job="integrations/unix", validator!=""}[1d]) unless on (cluster, validator) up{job="integrations/unix"}
+        for: 3m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.validator }}: no data from the server"
+          description: The server is down, has no network, or sv-metrics.service stopped. Try `make status`.
+      - alert: NotVoting
+        expr: max by (cluster, votekey) (solana_validator_delinquent) == 1
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "Vote account {{ $labels.votekey }} does not vote"
+          description: Run `make doctor`. If the server is lost, `make activate` on the second one takes over.
+      - alert: ValidatorSilent
+        expr: up{job="solana-exporter"} == 0
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.validator }}: the validator does not answer"
+          description: It is down or still starting. `make doctor` says which; so does the log of sv-validator.service.
+      - alert: ValidatorStuck
+        expr: changes(solana_node_slot_height[5m]) == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.validator }}: no new slot for five minutes"
+          description: The validator answers, but does not follow the cluster.
+      - alert: ValidatorBehind
+        expr: solana_node_num_slots_behind > 128
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.validator }}: {{ $value }} slots behind the cluster"
+          description: Normal after a start. Otherwise look at the disks and the network.
+      - alert: VoteAccountEmpty
+        # 0.8 SOL are burned at the start of every epoch; 0.0101 SOL have to stay as rent.
+        expr: >-
+          max by (cluster, address) (solana_account_balance and on (address)
+          label_replace(solana_validator_delinquent, "address", "$1", "votekey", "(.+)")) < 0.8101
+        labels: {severity: critical}
+        annotations:
+          summary: "Vote account {{ $labels.address }} holds only {{ $value | printf \"%.2f\" }} SOL"
+          description: It cannot pay for the next epoch, and the validator would not vote in the one after it. Send it SOL now.
+      - alert: VoteAccountLow
+        expr: >-
+          max by (cluster, address) (solana_account_balance and on (address)
+          label_replace(solana_validator_delinquent, "address", "$1", "votekey", "(.+)")) < 4.0101 >= 0.8101
+        labels: {severity: warning}
+        annotations:
+          summary: "Vote account {{ $labels.address }} holds only {{ $value | printf \"%.2f\" }} SOL"
+          description: That is enough for less than five epochs at 0.8 SOL each.
+      - alert: NoBlsKey
+        expr: max by (cluster, votekey) (solana_validator_bls_pubkey_set) == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "Vote account {{ $labels.votekey }} has no BLS key"
+          description: Without one it is left out of voting. Set it with `solana vote-authorize-voter-checked`.
+      - alert: IdentityLow
+        expr: >-
+          max by (cluster, address) (solana_account_balance and on (address)
+          label_replace(solana_validator_delinquent, "address", "$1", "nodekey", "(.+)")) < 0.1
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Identity {{ $labels.address }} holds only {{ $value | printf \"%.2f\" }} SOL"
+          description: It pays for transactions such as tip accounts.
+      - alert: SkipsBlocks
+        expr: >-
+          sum by (cluster, validator, nodekey) (increase(solana_validator_leader_slots_by_epoch_total{status="skipped"}[6h])) > 3.5
+          and sum by (cluster, validator, nodekey) (increase(solana_validator_leader_slots_by_epoch_total{status="skipped"}[6h]))
+          > 0.05 * sum by (cluster, validator, nodekey) (increase(solana_validator_leader_slots_by_epoch_total[6h]))
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.validator }}: {{ $value | printf \"%.0f\" }} blocks skipped in six hours"
+          description: Most validators skip none.
+      - alert: KeepsCrashing
+        expr: increase(node_systemd_service_restart_total{name=~"sv-(validator|builder).service"}[1h]) > 2.5
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.validator }}: {{ $labels.name }} restarted {{ $value | printf \"%.0f\" }} times in an hour"
+          description: Its log says why.
+      - alert: ServiceDown
+        expr: node_systemd_unit_state{name=~"sv-(validator|builder).service", state="active"} == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.validator }}: {{ $labels.name }} does not run"
+          description: "`make doctor` says more."
+      - alert: DiskAlmostFull
+        expr: >-
+          100 * (1 - node_filesystem_avail_bytes{fstype=~"ext4|xfs|btrfs"}
+          / (node_filesystem_size_bytes - node_filesystem_free_bytes + node_filesystem_avail_bytes)) > 90
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.validator }}: {{ $labels.mountpoint }} is {{ $value | printf \"%.0f\" }} % full"
+          description: A validator stops when it cannot write.
+      - alert: DiskWorn
+        expr: sv_nvme_used_percent >= 90
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.validator }}: {{ $labels.device }} has used {{ $value }} % of its rated writes"
+          description: Plan to replace it.
+      - alert: DiskFailing
+        expr: sv_nvme_failing == 1
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.validator }}: {{ $labels.device }} reports a failure"
+          description: Replace it. Move the validator to a second server first.
+      - alert: ClockWrong
+        expr: node_timex_sync_status == 0
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.validator }}: the clock is not synchronised"
+          description: See `chronyc tracking` on the server.
+      - alert: MemoryLow
+        expr: 100 * node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 5
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.validator }}: {{ $value | printf \"%.1f\" }} % of the memory is left"
+          description: The kernel may end the validator.

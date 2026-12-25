@@ -1,0 +1,95 @@
+# promtool test rules
+rule_files: [../monitoring/alerts.yml]
+evaluation_interval: 1m
+tests:
+  - name: a healthy pair is silent
+    interval: 1m
+    input_series: &healthy
+      - {series: 'up{job="integrations/unix",validator="a",cluster="mainnet"}', values: 1x500}
+      - {series: 'up{job="solana-exporter",validator="a",cluster="mainnet"}', values: 1x500}
+      - {series: 'solana_node_slot_height{validator="a",cluster="mainnet"}', values: 0+280x500}
+      - {series: 'solana_node_num_slots_behind{validator="a",cluster="mainnet"}', values: 2x500}
+      - {series: 'solana_validator_delinquent{validator="a",cluster="mainnet",votekey="V",nodekey="N"}', values: 0x500}
+      - {series: 'solana_validator_bls_pubkey_set{validator="a",cluster="mainnet",votekey="V",nodekey="N"}', values: 1x500}
+      - {series: 'solana_account_balance{validator="a",cluster="mainnet",address="V"}', values: 10x500}
+      - {series: 'solana_account_balance{validator="a",cluster="mainnet",address="N"}', values: 1x500}
+      - {series: 'solana_validator_leader_slots_by_epoch_total{validator="a",cluster="mainnet",nodekey="N",epoch="1",status="valid"}', values: 0+1x500}
+      - {series: 'solana_validator_leader_slots_by_epoch_total{validator="a",cluster="mainnet",nodekey="N",epoch="1",status="skipped"}', values: 0x500}
+      - {series: 'node_systemd_service_restart_total{validator="a",name="sv-validator.service"}', values: 0x100 1x400}
+      - {series: 'node_systemd_unit_state{validator="a",name="sv-validator.service",state="active"}', values: 1x500}
+      - {series: 'node_filesystem_size_bytes{validator="a",mountpoint="/",fstype="ext4"}', values: 100x500}
+      - {series: 'node_filesystem_free_bytes{validator="a",mountpoint="/",fstype="ext4"}', values: 50x500}
+      - {series: 'node_filesystem_avail_bytes{validator="a",mountpoint="/",fstype="ext4"}', values: 45x500}
+      - {series: 'sv_nvme_used_percent{validator="a",device="nvme0"}', values: 12x500}
+      - {series: 'sv_nvme_failing{validator="a",device="nvme0"}', values: 0x500}
+      - {series: 'node_timex_sync_status{validator="a"}', values: 1x500}
+      - {series: 'node_memory_MemAvailable_bytes{validator="a"}', values: 50x500}
+      - {series: 'node_memory_MemTotal_bytes{validator="a"}', values: 100x500}
+    promql_expr_test:
+      - expr: ALERTS
+        eval_time: 400m
+        exp_samples: []
+
+  - name: a dead server
+    interval: 1m
+    input_series:
+      - {series: 'up{job="integrations/unix",validator="a",cluster="mainnet"}', values: 1x10 stale}
+      - {series: 'up{job="integrations/unix",validator="b",cluster="mainnet"}', values: 1x500}
+    promql_expr_test:
+      - expr: count by (alertname, validator) (ALERTS{alertstate="firing"})
+        eval_time: 20m
+        exp_samples: [{labels: '{alertname="ServerSilent", validator="a"}', value: 1}]
+
+  - name: everything wrong
+    interval: 1m
+    input_series:
+      - {series: 'up{job="solana-exporter",validator="a",cluster="mainnet"}', values: 0x500}
+      - {series: 'solana_node_slot_height{validator="a",cluster="mainnet"}', values: 7x500}
+      - {series: 'solana_node_num_slots_behind{validator="a",cluster="mainnet"}', values: 900x500}
+      - {series: 'solana_validator_delinquent{validator="a",cluster="mainnet",votekey="V",nodekey="N"}', values: 1x500}
+      - {series: 'solana_validator_delinquent{validator="b",cluster="mainnet",votekey="V",nodekey="N"}', values: 1x500}
+      - {series: 'solana_validator_bls_pubkey_set{validator="a",cluster="mainnet",votekey="V",nodekey="N"}', values: 0x500}
+      - {series: 'solana_account_balance{validator="a",cluster="mainnet",address="V"}', values: 0.81x500}
+      - {series: 'solana_account_balance{validator="a",cluster="mainnet",address="N"}', values: 0.05x500}
+      - {series: 'solana_validator_leader_slots_by_epoch_total{validator="a",cluster="mainnet",nodekey="N",epoch="1",status="valid"}', values: 0+1x500}
+      - {series: 'solana_validator_leader_slots_by_epoch_total{validator="a",cluster="mainnet",nodekey="N",epoch="1",status="skipped"}', values: 0+1x500}
+      - {series: 'node_systemd_service_restart_total{validator="a",name="sv-validator.service"}', values: 0+1x500}
+      - {series: 'node_systemd_unit_state{validator="a",name="sv-builder.service",state="active"}', values: 0x500}
+      - {series: 'node_filesystem_size_bytes{validator="a",mountpoint="/",fstype="ext4"}', values: 100x500}
+      - {series: 'node_filesystem_free_bytes{validator="a",mountpoint="/",fstype="ext4"}', values: 9x500}
+      - {series: 'node_filesystem_avail_bytes{validator="a",mountpoint="/",fstype="ext4"}', values: 4x500}
+      - {series: 'sv_nvme_used_percent{validator="a",device="nvme0"}', values: 95x500}
+      - {series: 'sv_nvme_failing{validator="a",device="nvme0"}', values: 1x500}
+      - {series: 'node_timex_sync_status{validator="a"}', values: 0x500}
+      - {series: 'node_memory_MemAvailable_bytes{validator="a"}', values: 4x500}
+      - {series: 'node_memory_MemTotal_bytes{validator="a"}', values: 100x500}
+    promql_expr_test:
+      # Two servers of one vote account raise one alert, not two.
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 400m
+        exp_samples:
+          - {labels: '{alertname="NotVoting"}', value: 1}
+          - {labels: '{alertname="ValidatorSilent"}', value: 1}
+          - {labels: '{alertname="ValidatorStuck"}', value: 1}
+          - {labels: '{alertname="ValidatorBehind"}', value: 1}
+          - {labels: '{alertname="VoteAccountEmpty"}', value: 1}
+          - {labels: '{alertname="NoBlsKey"}', value: 1}
+          - {labels: '{alertname="IdentityLow"}', value: 1}
+          - {labels: '{alertname="SkipsBlocks"}', value: 1}
+          - {labels: '{alertname="KeepsCrashing"}', value: 1}
+          - {labels: '{alertname="ServiceDown"}', value: 1}
+          - {labels: '{alertname="DiskAlmostFull"}', value: 1}
+          - {labels: '{alertname="DiskWorn"}', value: 1}
+          - {labels: '{alertname="DiskFailing"}', value: 1}
+          - {labels: '{alertname="ClockWrong"}', value: 1}
+          - {labels: '{alertname="MemoryLow"}', value: 1}
+
+  - name: a vote account that lasts four epochs
+    interval: 1m
+    input_series:
+      - {series: 'solana_validator_delinquent{validator="a",cluster="mainnet",votekey="V",nodekey="N"}', values: 0x10}
+      - {series: 'solana_account_balance{validator="a",cluster="mainnet",address="V"}', values: 3.5x10}
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 5m
+        exp_samples: [{labels: '{alertname="VoteAccountLow"}', value: 1}]

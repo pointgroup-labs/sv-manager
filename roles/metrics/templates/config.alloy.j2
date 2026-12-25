@@ -1,0 +1,57 @@
+// Written by sv-manager
+prometheus.exporter.unix "host" {
+  enable_collectors = ["systemd"]
+  // Reading the clock of a core can interrupt it, also one that a thread of the validator has for itself.
+  disable_collectors = ["cpufreq", "nfs", "nfsd"]
+
+  systemd {
+    enable_restarts = true
+    unit_include    = "sv-.+\\.service"
+  }
+
+  textfile {
+    directory = {{ sv_disk_health_dir | to_json }}
+  }
+}
+
+prometheus.scrape "host" {
+  targets         = prometheus.exporter.unix.host.targets
+  scrape_interval = "60s"
+  forward_to      = [prometheus.remote_write.out.receiver]
+}
+
+prometheus.scrape "validator" {
+  targets         = [{"__address__" = {{ sv_exporter_address | to_json }}, "job" = "solana-exporter"}]
+  scrape_interval = "60s"
+  forward_to      = [prometheus.relabel.validator.receiver]
+}
+
+prometheus.relabel "validator" {
+  // One series for every leader of the cluster; `..._by_epoch_total` has the same for this validator.
+  rule {
+    source_labels = ["__name__"]
+    regex         = "solana_validator_leader_slots_total|go_.+"
+    action        = "drop"
+  }
+  forward_to = [prometheus.remote_write.out.receiver]
+}
+
+prometheus.remote_write "out" {
+  external_labels = {
+    validator = {{ inventory_hostname | to_json }},
+    cluster   = {{ sv_cluster | to_json }},
+  }
+
+  endpoint {
+    url = {{ sv_metrics_url | to_json }}
+{% if sv_metrics_user | length > 0 %}
+
+    basic_auth {
+      username      = {{ sv_metrics_user | to_json }}
+      password_file = {{ (sv_metrics_dir ~ "/token") | to_json }}
+    }
+{% elif sv_metrics_token | length > 0 %}
+    bearer_token_file = {{ (sv_metrics_dir ~ "/token") | to_json }}
+{% endif %}
+  }
+}

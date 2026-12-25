@@ -1,0 +1,16 @@
+# Written by sv-manager
+[Unit]
+Description=Send metrics to {{ sv_metrics_url | urlsplit('hostname') }}
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart={{ sv_alloy_binary }} run --disable-reporting --server.http.listen-addr={{ sv_alloy_address }} --storage.path=/var/lib/sv-metrics {{ sv_metrics_dir }}/config.alloy
+StateDirectory=sv-metrics
+# To see how full a disk below the data directory is.
+SupplementaryGroups={{ sv_user }}
+{% include 'sandbox.j2' %}
+
+[Install]
+WantedBy=multi-user.target

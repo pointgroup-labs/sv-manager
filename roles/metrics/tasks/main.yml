@@ -1,0 +1,8 @@
+---
+- name: Send metrics
+  ansible.builtin.include_tasks: install.yml
+  when: sv_metrics_url | length > 0
+
+- name: Send none
+  ansible.builtin.include_tasks: remove.yml
+  when: sv_metrics_url | length == 0

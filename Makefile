@@ -26,7 +26,7 @@ test: ## Developers: unit tests
 	pytest -q tests/unit
 
 e2e: | $(INSTALLED) ## Developers: every scenario in a systemd container
-	$(MAKE) -j4 e2e-port e2e-activate e2e-settings e2e-migrate e2e-lifecycle e2e-restart e2e-sidecar e2e-host e2e-agent e2e-doctor e2e-hotswap e2e-failover e2e-patches
+	$(MAKE) -j4 e2e-port e2e-activate e2e-settings e2e-migrate e2e-lifecycle e2e-restart e2e-sidecar e2e-host e2e-agent e2e-doctor e2e-metrics e2e-hotswap e2e-failover e2e-patches
 
 e2e-%:
 	tests/e2e/run.sh $*

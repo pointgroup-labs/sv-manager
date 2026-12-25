@@ -1,0 +1,40 @@
+---
+- name: Look for an earlier setup
+  ansible.builtin.stat:
+    path: "{{ sv_metrics_dir }}"
+  register: sv_old_metrics
+
+- name: Remove it
+  when: sv_old_metrics.stat.exists
+  block:
+    - name: Stop sending
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        state: stopped
+        enabled: false
+      register: sv_stopped
+      failed_when: sv_stopped is failed and 'Could not find the requested service' not in sv_stopped.msg | default('')
+      loop: [sv-metrics.service, sv-exporter.service, sv-disk-health.timer]
+
+    - name: Remove the files, the directory with the token last
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/sv-metrics.slice
+        - /etc/systemd/system/sv-metrics.service
+        - /etc/systemd/system/sv-exporter.service
+        - /etc/systemd/system/sv-disk-health.service
+        - /etc/systemd/system/sv-disk-health.timer
+        - /var/lib/sv-metrics
+        - "{{ sv_disk_health_dir }}"
+        - "{{ sv_metrics_dir }}"
+
+    - name: Remove the user
+      ansible.builtin.user:
+        name: sv-metrics
+        state: absent
+
+    - name: Reload systemd
+      ansible.builtin.systemd_service:
+        daemon_reload: true

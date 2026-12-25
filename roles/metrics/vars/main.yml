@@ -1,0 +1,31 @@
+---
+sv_metrics_dir: /etc/sv-manager/metrics
+sv_disk_health_dir: /var/lib/sv-disk-health
+sv_exporter_address: 127.0.0.1:9179
+sv_alloy_address: 127.0.0.1:12345
+
+sv_alloy:
+  version: 1.23.0
+  sha256:
+    x86_64: 4f29754be839b01d336fc5cc1432a78f8e8c1dc6b827cc92d9f5adfcea5a7863
+    aarch64: 82e611a85d32abc4976975c536e86ed9b0130d37474c760bb403f3122f039aeb
+  arch: {x86_64: amd64, aarch64: arm64}
+sv_alloy_name: "alloy-linux-{{ sv_alloy.arch[ansible_facts.architecture] }}"
+sv_alloy_binary: "{{ sv_root }}/releases/alloy-{{ sv_alloy.version }}"
+
+sv_exporter:
+  git: https://github.com/asymmetric-research/solana-exporter.git
+  commit: 7010bcc7d0bf8760d961d26579dca9adc384cc0b  # v3.2.0
+  build: |
+    mkdir -p target
+    archive=go1.27.5.linux-$(dpkg --print-architecture).tar.gz
+    curl --proto '=https' -fsSL -o "target/$archive" "https://go.dev/dl/$archive"
+    (cd target && sha256sum --check --ignore-missing --strict <<'SUMS'
+    174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  go1.27.5.linux-amd64.tar.gz
+    6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb  go1.27.5.linux-arm64.tar.gz
+    SUMS
+    )
+    rm -rf target/go && tar -xzf "target/$archive" -C target
+    CGO_ENABLED=0 GOTOOLCHAIN=local target/go/bin/go build -trimpath -o target/solana-exporter ./cmd/solana-exporter
+    rm -rf target/go "target/$archive"
+sv_exporter_binary: "{{ sv_root }}/releases/solana-exporter-{{ sv_exporter.commit[:12] }}"
