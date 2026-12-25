@@ -1,0 +1,78 @@
+# AI agents and programs
+
+Any agent that can run a shell can operate validators with the same `make` commands as you.
+[`AGENTS.md`](../AGENTS.md) holds the rules, and the skill
+[`operate-validator`](../skills/operate-validator/SKILL.md) the procedure, in the open
+[Agent Skills](https://agentskills.io) format.
+
+## What limits an agent
+
+**SSH access is the real limit.** The rules ask an agent to wait for your approval, and the confirmation code
+makes sure that what runs is what was previewed. Neither can stop an agent that confirms its own preview. So
+choose one of these:
+
+- Let the agent work on testnet, and keep the SSH key for mainnet out of its reach.
+- Make your agent ask before it runs a command with `CONFIRM=`. Most agents have such a permission setting.
+- Give the agent only the preview, and run the confirmed command yourself.
+
+Keep `keys/` unreadable for the agent if you can. sv-manager needs the directory only for `make deploy` and
+`make migrate`, and never prints a key.
+
+## Output
+
+`OUTPUT=json` prints one object on stdout and progress on stderr:
+
+```json
+{
+  "schema": 1,
+  "command": "deploy",
+  "dry_run": true,
+  "outcome": "ok",
+  "confirm": "3f9c2a71be",
+  "hosts": {
+    "my-validator": {
+      "outcome": "ok",
+      "changes": [{"task": "Write the launch files", "diff": "..."}],
+      "messages": [],
+      "next": "Nothing changed so far. To do exactly this, repeat the command with CONFIRM=3f9c2a71be instead of DRYRUN=1."
+    }
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `outcome` | `ok`, `waiting`, `refused`, `failed`, `unreachable` or `not_run`; at the top the worst of all hosts |
+| `confirm` | The code of a successful preview |
+| `changes` | What changed, or would change in a preview, with a `diff` where there is one |
+| `messages`, `next` | What a person would read, and the next step |
+| `reason`, `message`, `task` | Why a host stopped, and where |
+| `retry_after_seconds` | When to repeat a command that is `waiting` |
+| `report` | `make status`: the state. `make migrate`: `differences`, `notes` and the `inventory` lines that keep them |
+
+New fields may appear; `schema` changes when a field is renamed or removed. `make` exits with 0 only if every host
+is `ok`.
+
+## Reasons
+
+| `reason` | Meaning |
+|---|---|
+| `needs_node` | The inventory has several hosts, name one |
+| `needs_confirm` | A change on mainnet needs a preview first |
+| `plan_changed` | The code belongs to another change; preview again |
+| `invalid_settings` | The inventory has a mistake |
+| `unsuitable_host` | The server lacks something, or another validator runs there |
+| `not_deployed` | `make deploy` has to run first |
+| `not_migrated` | There is no migration to undo |
+| `restart_first` | The validator still runs with older settings |
+| `other_identity` | The key in `keys/` is not the one in use |
+| `differences` | A migration would lose settings |
+| `wait` | Not a good moment yet |
+| `not_safe` | Another node may vote with this identity, or that cannot be ruled out |
+
+## Confirmation codes
+
+`DRYRUN=1` ends with a code for this command, these hosts, their settings, this version of sv-manager and the
+state of the servers: what is installed, which identity boots and which validator process runs. `CONFIRM=<code>`
+runs only if all of that is still the same, so a code works for one change and cannot repeat it. Mainnet requires
+a code; on testnet it is optional.

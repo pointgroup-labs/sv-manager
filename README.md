@@ -68,7 +68,15 @@ Already running a validator? [Take it over](docs/migrating.md) with `make migrat
 
 `NODE=name` picks a host and is required when the inventory has several; `NODE=all` takes them
 one after another. Every command can be repeated. `ENV=mainnet` switches from testnet, and
-changes there also need `CONFIRM=yes`. `DRYRUN=1` shows what would change.
+changes there need a preview first: `DRYRUN=1` shows what would change and ends with a code, and
+`CONFIRM=<code>` does exactly that.
+
+## AI agents
+
+Agents that read [`AGENTS.md`](AGENTS.md) or [Agent Skills](https://agentskills.io), such as Codex, Cursor and
+Claude Code, can operate your validators with the same commands. `OUTPUT=json` gives them one result object
+instead of text, `WAIT=0` one attempt instead of a long wait, and a confirmation code ties what runs to the
+preview you approved. Read [what limits an agent](docs/agents.md) before you give one access to mainnet.
 
 ## Block builders
 
@@ -121,6 +129,7 @@ not know. All variables are listed in [`roles/*/meta/argument_specs.yml`](roles)
 - [Take over an existing validator](docs/migrating.md)
 - [Keep your fleet in a private repository](docs/private-repository.md)
 - [Add a client or a block builder](docs/adding-a-builder.md)
+- [AI agents and JSON output](docs/agents.md)
 - [How it works](docs/design.md)
 - [Contributing](CONTRIBUTING.md)
 

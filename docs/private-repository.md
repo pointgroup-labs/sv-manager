@@ -54,3 +54,15 @@ sv_builder_paths:  # later directories win
 
 Your own playbooks and roles sit next to these files and work with the same inventory. The prefix `sv_`
 is reserved: a variable that sv-manager does not know is reported as a mistake.
+
+## AI agents
+
+Put this into `AGENTS.md`, so that agents find the procedure:
+
+```markdown
+To operate validators, follow
+`.collections/ansible_collections/pointgroup/sv_manager/skills/operate-validator/SKILL.md`.
+```
+
+Claude Code reads `CLAUDE.md`; give that file the one line `@AGENTS.md`. [What limits an agent](agents.md)
+explains which access to give.

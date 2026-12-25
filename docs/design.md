@@ -97,15 +97,16 @@ system, a partition table or a mount.
 
 ## Safety defaults
 
-- `ENV` defaults to testnet. Changing mainnet needs `CONFIRM=yes`.
+- `ENV` defaults to testnet. Changing mainnet needs the code that `DRYRUN=1` ends with.
 - SSH host keys are checked.
 - Secrets never appear on a command line.
 - RPC and metrics listen on localhost.
 
 ## Tests
 
-- Unit tests cover the resolver and the decisions of activation, restart, migration and status.
-- Eight scenarios run against a stub validator, each in its own systemd container. A repeated
+- Unit tests cover the resolver, the decisions of activation, restart, migration and status, and
+  that the documents name only commands, variables and reasons that exist.
+- Nine scenarios run against a stub validator, each in its own systemd container. A repeated
   deploy must change nothing.
 - On an x86-64 runner, the real client binary must accept the rendered flags.
 - Before a release, a testnet server must go from clean Ubuntu to a caught-up node.
