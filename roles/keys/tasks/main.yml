@@ -30,8 +30,9 @@
       {{ sv_local_keys_dir }}/identity.json is another identity than the one on this host. If that is what you want, repeat with
       ARGS='-e sv_replace_identity=true'. The validator then boots unstaked until `make activate`.
     quiet: true
-  vars: &new_key
-    sv_new_key: >-
+  vars:
+    sv_refusal: other_identity
+    sv_new_key: &new_key >-
       {{ sv_installed_key.rc != 0 or
          sv_installed_key.stdout | from_json != (lookup('ansible.builtin.file', sv_local_keys_dir ~ '/identity.json') | from_json)[32:] }}
 
@@ -54,7 +55,7 @@
     dest: "{{ sv_identity_link }}"
     state: link
   when: not sv_link.stat.exists or sv_new_key | bool or (not sv_resume_staked | bool and sv_link.stat.lnk_source == sv_staked_identity)
-  vars: *new_key
+  vars: {sv_new_key: *new_key}
 
 - name: Install the staked identity
   ansible.builtin.copy:

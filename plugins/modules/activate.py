@@ -95,7 +95,8 @@ def main():
     if node["votes_for"] != node["vote_account"]:
         module.fail_json(
             msg=f"Nothing changed: the validator runs with vote account {node['votes_for']}, "
-            f"the inventory names {node['vote_account']}. Run `make restart` first."
+            f"the inventory names {node['vote_account']}. Run `make restart` first.",
+            refusal="restart_first",
         )
 
     def validator(*arguments):
@@ -114,12 +115,13 @@ def main():
             module.fail_json(
                 msg=f"Nothing changed: the validator runs {identity}, which is neither the staked nor the "
                 "unstaked identity of this host. Run `make restart` to boot from the configured one, "
-                "then repeat."
+                "then repeat.",
+                refusal="restart_first",
             )
         try:
             check_nobody_votes(node)
         except Refused as refusal:
-            module.fail_json(msg=f"Refused, nothing changed: {refusal}")
+            module.fail_json(msg=f"Refused, nothing changed: {refusal}", refusal="not_safe")
         if module.check_mode:
             module.exit_json(changed=True, identity=identity)
         code, output, error = validator("set-identity", node["staked_keypair"])

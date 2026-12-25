@@ -114,6 +114,10 @@ def next_gap(slot, last, leader_slots, need):
     return None, largest
 
 
+def duration(seconds):
+    return f"{seconds} s" if seconds < 120 else f"{seconds // 60} min"
+
+
 def moment(node, identity, call=rpc):
     """Say whether the voting validator `identity` can stop now: `(ready, reason, seconds until it may)`."""
     local = node["local_rpc"]
@@ -136,10 +140,10 @@ def moment(node, identity, call=rpc):
         slots = wait if wait is not None else last + 1 - epoch["slotIndex"]
         seconds = int(slots * slot_seconds)
         reason = (
-            f"the next gap of {node['idle_slots']} slots without a leader slot starts in {seconds // 60} min"
+            f"the next gap of {node['idle_slots']} slots without a leader slot starts in {duration(seconds)}"
             if wait is not None
             else f"no gap of {node['idle_slots']} slots is left in this epoch, the largest is {largest}; "
-            f"the next epoch starts in {seconds // 60} min"
+            f"the next epoch starts in {duration(seconds)}"
         )
         return False, reason, seconds
 

@@ -29,6 +29,7 @@
   loop_control:
     label: "{{ item.problem if not item.ok else 'ok' }}"
   vars:
+    sv_refusal: unsuitable_host
     <<: *interface
     sv_nic: "{{ ansible_facts[sv_xdp_interface | replace('-', '_')] | default({}) }}"
     sv_zero_copy: "{{ sv_plan.xdp.zero_copy | default(false) }}"

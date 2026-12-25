@@ -1,5 +1,5 @@
 ---
-- name: Guard mainnet
+- name: Guard
   ansible.builtin.import_playbook: confirm.yml
 
 - name: Restart into the staged bundle at a good moment
@@ -11,3 +11,6 @@
   roles:
     - plan
     - run
+
+- name: Tell how to confirm the preview
+  ansible.builtin.import_playbook: preview.yml

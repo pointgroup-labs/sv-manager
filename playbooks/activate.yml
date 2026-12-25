@@ -1,5 +1,5 @@
 ---
-- name: Guard mainnet
+- name: Guard
   ansible.builtin.import_playbook: confirm.yml
 
 - name: Vote with the staked identity
@@ -33,7 +33,7 @@
     - name: Require a running validator
       ansible.builtin.assert:
         that: sv_probe.active
-        fail_msg: "The validator is stopped. Start it with `make restart NODE={{ inventory_hostname }}`."
+        fail_msg: "The validator is stopped. Start it with `make restart {{ sv_make_args }}`."
         quiet: true
 
     - name: Require a validator that stays up
@@ -41,6 +41,18 @@
         that: sv_probe.restarts <= sv_first.restarts + 2
         fail_msg: "The validator keeps crashing. Read its log and `journalctl -u sv-validator` on the host."
         quiet: true
+
+    - name: Require a validator that has caught up
+      ansible.builtin.assert:
+        that: sv_probe.healthy or ansible_check_mode
+        fail_msg: "Nothing changed: the validator has not caught up yet: {{ sv_probe.health }}."
+        quiet: true
+      vars: {sv_refusal: wait}
+
+    - name: Say that it has to wait
+      ansible.builtin.debug:
+        msg: "The validator has not caught up yet: {{ sv_probe.health }}. `make activate` waits for it."
+      when: not sv_probe.healthy
 
     - name: Switch to the staked identity
       pointgroup.sv_manager.activate:
@@ -56,3 +68,7 @@
         cluster_rpc: "{{ sv_cluster_rpc }}"
       become: true
       become_user: "{{ sv_user }}"
+      when: sv_probe.healthy
+
+- name: Tell how to confirm the preview
+  ansible.builtin.import_playbook: preview.yml

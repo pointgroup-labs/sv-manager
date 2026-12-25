@@ -138,7 +138,7 @@ def main():
     try:
         ready, reason, seconds = judge(node, running)
     except (Refused, RpcError) as problem:
-        module.fail_json(msg=f"Refused, nothing changed: {problem}")
+        module.fail_json(msg=f"Refused, nothing changed: {problem}", refusal="not_safe")
     if not ready or module.check_mode:
         module.exit_json(changed=ready, done=False, ready=ready, reason=reason, wait_seconds=seconds)
 

@@ -1,5 +1,5 @@
 ---
-- name: Guard mainnet
+- name: Guard
   ansible.builtin.import_playbook: confirm.yml
 
 - name: Return to the service that ran before the migration
@@ -21,6 +21,7 @@
         that: sv_migrated.stat.exists
         fail_msg: This host was not migrated.
         quiet: true
+      vars: {sv_refusal: not_migrated}
 
     - name: Read where it came from
       ansible.builtin.slurp:
@@ -72,3 +73,6 @@
         sv_restarts: 0
         sv_way_back: ""
       when: not ansible_check_mode
+
+- name: Tell how to confirm the preview
+  ansible.builtin.import_playbook: preview.yml

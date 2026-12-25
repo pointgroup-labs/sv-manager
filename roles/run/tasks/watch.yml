@@ -26,5 +26,10 @@
 - name: Check that it caught up
   ansible.builtin.assert:
     that: sv_probe.healthy or not sv_wait_healthy | bool
-    fail_msg: "The validator runs but is not healthy after an hour: {{ sv_probe.health }}. It keeps trying, watch `make status`."
+    fail_msg: "The validator runs but is not healthy after an hour: {{ sv_probe.health }}. It keeps trying, watch `make status {{ sv_make_args }}`."
     quiet: true
+
+- name: Say what is left
+  ansible.builtin.debug:
+    msg: "The validator runs and is catching up, see `make status {{ sv_make_args }}`."
+  when: not sv_probe.healthy

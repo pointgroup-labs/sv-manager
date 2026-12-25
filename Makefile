@@ -15,7 +15,7 @@ install: ## Install the Ansible collections this tool needs
 	touch $(INSTALLED)
 
 $(INSTALLED):
-	$(MAKE) install
+	@$(MAKE) install >&2
 
 lint: ## Developers: check the code
 	ruff check .
@@ -26,7 +26,7 @@ test: ## Developers: unit tests
 	pytest -q tests/unit
 
 e2e: | $(INSTALLED) ## Developers: every scenario in a systemd container
-	$(MAKE) -j4 e2e-port e2e-activate e2e-settings e2e-migrate e2e-lifecycle e2e-restart e2e-sidecar e2e-host
+	$(MAKE) -j4 e2e-port e2e-activate e2e-settings e2e-migrate e2e-lifecycle e2e-restart e2e-sidecar e2e-host e2e-agent
 
 e2e-%:
 	tests/e2e/run.sh $*

@@ -25,11 +25,14 @@
 
 - name: Refuse a wait that is too long
   ansible.builtin.assert:
-    that: sv_moment.wait_seconds <= sv_restart_wait_minutes | int * 60
+    that: sv_moment.ready or sv_moment.wait_seconds < sv_restart_wait_minutes | int * 60
     fail_msg: >-
-      {{ sv_source }} runs as before: {{ sv_moment.reason }}. Try later, or lower sv_restart_idle_slots
-      (now {{ sv_restart_idle_slots }}) or raise sv_restart_wait_minutes (now {{ sv_restart_wait_minutes }}).
+      {{ sv_source }} runs as before: {{ sv_moment.reason }}. Try again later{{ sv_other_ways if sv_restart_wait_minutes | int > 0 else '' }}.
     quiet: true
+  vars:
+    sv_refusal: wait
+    sv_other_ways: >-
+      , or lower sv_restart_idle_slots (now {{ sv_restart_idle_slots }}) or raise sv_restart_wait_minutes (now {{ sv_restart_wait_minutes }})
 
 - name: Switch at the first good moment (Ctrl-C cancels)
   pointgroup.sv_manager.handover: *handover

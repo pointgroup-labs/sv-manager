@@ -1,5 +1,5 @@
 ---
-- name: Guard mainnet
+- name: Guard
   ansible.builtin.import_playbook: confirm.yml
 
 - name: Stop the block builder's sidecar, keep the validator
@@ -17,3 +17,6 @@
       failed_when:
         - sv_stop is failed
         - "'Could not find the requested service' not in sv_stop.msg | default('')"
+
+- name: Tell how to confirm the preview
+  ansible.builtin.import_playbook: preview.yml

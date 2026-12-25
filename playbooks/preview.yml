@@ -1,0 +1,11 @@
+---
+# Imported last by every playbook that changes a host.
+- name: Tell how to confirm the preview
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Next step
+      ansible.builtin.debug:
+        msg: "Nothing changed so far. To do exactly this, repeat the command with CONFIRM={{ sv_code }} instead of DRYRUN=1."
+      when: ansible_check_mode
+      run_once: true

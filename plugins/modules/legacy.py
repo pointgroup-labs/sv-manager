@@ -150,6 +150,7 @@ def main():
         notes=notes,
         problems=problems,
         inventory=json.dumps(inventory),
+        report={"differences": problems, "notes": notes, "inventory": inventory},
     )
 
 

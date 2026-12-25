@@ -7,8 +7,9 @@
 - name: Require a deployed release
   ansible.builtin.assert:
     that: sv_keygen.stat.exists
-    fail_msg: "{{ sv_plan.client }} {{ sv_plan.version }} is not installed here. Run `make deploy NODE={{ inventory_hostname }}` first."
+    fail_msg: "{{ sv_plan.client }} {{ sv_plan.version }} is not installed here. Run `make deploy {{ sv_make_args }}` first."
     quiet: true
+  vars: {sv_refusal: not_deployed}
 
 - name: Read the public keys
   ansible.builtin.command: "{{ sv_release_dir }}/bin/solana-keygen pubkey {{ item }}"

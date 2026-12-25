@@ -1,5 +1,5 @@
 ---
-- name: Guard mainnet
+- name: Guard
   ansible.builtin.import_playbook: confirm.yml
 
 - name: Install and stage; start only a validator that never ran
@@ -15,6 +15,14 @@
       ansible.builtin.stat:
         path: "{{ sv_release_dir }}"
       register: sv_installed
+
+    - name: Describe what a preview cannot show
+      ansible.builtin.debug:
+        msg: >-
+          {{ sv_plan.client }} {{ sv_plan.version }} is not on this host yet, so the preview has no details. The deploy would check and set up
+          the host, install that release and stage it with the builder {{ sv_plan.builder }}. A validator that sv-manager already runs keeps
+          running until `make restart`; a new one starts unstaked.
+      when: ansible_check_mode and not sv_installed.stat.exists
 
     - name: Stop the preview here, the next steps need an installed release
       ansible.builtin.meta: end_host
@@ -43,6 +51,10 @@
       ansible.builtin.debug:
         msg: >-
           {% if not sv_current.stat.exists %}The validator runs unstaked and catches up. When it should vote:
-          `make activate NODE={{ inventory_hostname }}`.
+          `make activate {{ sv_make_args }}`.
           {% elif sv_current.stat.lnk_source | basename == sv_bundle_id %}Nothing new, the validator already uses these settings.
-          {% else %}The update is staged and nothing was restarted. To apply it: `make restart NODE={{ inventory_hostname }}`.{% endif %}
+          {% else %}The update is staged and nothing was restarted. To apply it: `make restart {{ sv_make_args }}`.{% endif %}
+      when: not ansible_check_mode
+
+- name: Tell how to confirm the preview
+  ansible.builtin.import_playbook: preview.yml

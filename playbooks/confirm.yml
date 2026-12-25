@@ -1,8 +1,9 @@
 ---
-# Imported by every playbook that changes a host.
-- name: Guard mainnet
+# Imported first by every playbook that changes a host.
+- name: Guard
   hosts: all
   gather_facts: false
+  any_errors_fatal: true
   tasks:
     - name: Require NODE when there is a choice
       ansible.builtin.assert:
@@ -10,9 +11,45 @@
         fail_msg: "Name the host with NODE=<name>, or NODE=all for every host, one after another: {{ groups['all'] | join(', ') }}."
         quiet: true
       run_once: true
+      vars: {sv_refusal: needs_node}
 
-    - name: Require CONFIRM=yes to change mainnet
+    - name: Require a confirmation to change mainnet
       ansible.builtin.assert:
-        that: sv_cluster != 'mainnet' or ansible_check_mode or (sv_confirm | default('')) == 'yes'
-        fail_msg: "{{ inventory_hostname }} is on mainnet. Preview with DRYRUN=1, then repeat with CONFIRM=yes."
+        that: sv_cluster != 'mainnet' or ansible_check_mode or sv_confirm is defined
+        fail_msg: "{{ inventory_hostname }} is on mainnet. Preview with DRYRUN=1, which ends with a code, then repeat with CONFIRM=<code>."
         quiet: true
+      vars: {sv_refusal: needs_confirm}
+
+    - name: Tie the confirmation to what will happen
+      when: ansible_check_mode or sv_confirm is defined
+      block:
+        - name: Resolve the settings
+          ansible.builtin.include_role:
+            name: plan
+            public: true
+
+        - name: Read the state of the host
+          pointgroup.sv_manager.host_state:
+            links: ["{{ sv_root }}/current", "{{ sv_root }}/staged", "{{ sv_identity_link }}"]
+            keypair: "{{ sv_staked_identity }}"
+          become: true
+          register: sv_host_state
+
+        - name: Name this change
+          pointgroup.sv_manager.code:
+            state: "{{ sv_host_state.state }}"
+            paths: "{{ sv_plan.paths }}"
+          register: sv_host_code
+
+        - name: Name the change of all hosts
+          ansible.builtin.set_fact:
+            sv_code: "{{ (ansible_play_hosts_all | sort | map('extract', hostvars, ['sv_host_code', 'code']) | join | hash('sha256'))[:10] }}"
+
+        - name: Require the code of this very change
+          ansible.builtin.assert:
+            that: ansible_check_mode or sv_confirm == sv_code
+            fail_msg: >-
+              CONFIRM={{ sv_confirm | default('') }} does not belong to this change. The settings, sv-manager or the host changed since the
+              preview, or it was another command. Repeat with DRYRUN=1 and look again.
+            quiet: true
+          vars: {sv_refusal: plan_changed}

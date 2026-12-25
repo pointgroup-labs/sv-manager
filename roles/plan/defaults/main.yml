@@ -37,6 +37,8 @@ sv_log_dir: /var/log/sv-manager
 sv_identity_link: "{{ sv_keys_dir }}/identity.json"
 sv_staked_identity: "{{ sv_keys_dir }}/staked.json"
 sv_unstaked_identity: "{{ sv_keys_dir }}/unstaked.json"
+# Ends the commands that messages suggest
+sv_make_args: "NODE={{ inventory_hostname }}{{ ' ENV=mainnet' if sv_cluster == 'mainnet' else '' }}"
 sv_local_keys_dir: "{{ inventory_dir }}/../keys/{{ inventory_hostname }}"
 
 # Network

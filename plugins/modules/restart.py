@@ -92,7 +92,7 @@ def main():
             os.unlink(current)  # so that the next `make deploy` tries the first start again
 
     if not os.path.islink(staged):
-        module.fail_json(msg="Nothing is installed yet. Run `make deploy` first.")
+        module.fail_json(msg="Nothing is installed yet. Run `make deploy` first.", refusal="not_deployed")
     target = os.readlink(staged)
     previous = os.readlink(current) if os.path.islink(current) else None
     boots_staked = os.path.realpath(node["identity_link"]) == os.path.realpath(node["staked_keypair"])
@@ -118,7 +118,7 @@ def main():
         if running and is_voter(node, running):
             ready, reason, seconds = moment(node, running)
     except (Refused, RpcError) as problem:
-        module.fail_json(msg=f"Refused, nothing changed: {problem}")
+        module.fail_json(msg=f"Refused, nothing changed: {problem}", refusal="not_safe")
     if not ready or module.check_mode:
         module.exit_json(changed=ready, restarted=False, ready=ready, reason=reason, wait_seconds=seconds)
 

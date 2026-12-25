@@ -4,10 +4,15 @@ INVENTORY ?= inventory/$(ENV).yml
 SV_COLLECTIONS ?= .collections
 SV_EXAMPLE = https://github.com/pointgroup-labs/sv-manager/blob/v2/inventory/example/$(ENV).yml
 
-sv_play = $(if $(wildcard $(INVENTORY)),,$(error $(INVENTORY) not found. Start from $(SV_EXAMPLE))) \
-	ANSIBLE_COLLECTIONS_PATH="$(SV_COLLECTIONS)" ansible-playbook -i $(INVENTORY) \
+# OUTPUT=json: one object on stdout, progress on stderr. WAIT=0: one attempt instead of hours.
+sv_json = $(if $(OUTPUT),$(if $(filter json,$(OUTPUT)),yes,$(error OUTPUT can only be json)))
+sv_no_wait = -e sv_restart_wait_minutes=0 -e sv_catch_up_minutes=0 -e sv_wait_healthy=false
+
+sv_play = $(if $(sv_json),@)$(if $(wildcard $(INVENTORY)),,$(error $(INVENTORY) not found. Start from $(SV_EXAMPLE))) \
+	ANSIBLE_COLLECTIONS_PATH="$(SV_COLLECTIONS)" \
+	$(if $(sv_json),ANSIBLE_STDOUT_CALLBACK=pointgroup.sv_manager.report ANSIBLE_NOCOLOR=1) ansible-playbook -i $(INVENTORY) \
 	$(if $(NODE),--limit $(NODE)) $(if $(DRYRUN),--check --diff) \
-	$(if $(CONFIRM),-e sv_confirm=$(CONFIRM)) $(ARGS) pointgroup.sv_manager.$(1)
+	$(if $(CONFIRM),-e sv_confirm=$(CONFIRM)) $(if $(filter 0,$(WAIT)),$(sv_no_wait)) $(ARGS) pointgroup.sv_manager.$(1)
 
 .PHONY: deploy activate restart status migrate migrate-back builder-stop help
 
@@ -33,7 +38,7 @@ builder-stop: ## Stop the block builder's sidecar, keep the validator
 	$(call sv_play,builder_stop)
 
 help: ## List commands
-	@echo "make <command> [ENV=testnet|mainnet] [NODE=name|all] [DRYRUN=1] [CONFIRM=yes]"
+	@echo "make <command> [ENV=testnet|mainnet] [NODE=name|all] [DRYRUN=1] [CONFIRM=<code>] [WAIT=0] [OUTPUT=json]"
 	@echo
 	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## /{printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
