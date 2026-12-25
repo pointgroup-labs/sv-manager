@@ -69,6 +69,7 @@ break the JSON.
 | `other_identity` | The key in `keys/` is not the one in use |
 | `differences` | A migration would lose settings |
 | `wait` | Not a good moment yet |
+| `nobody_votes` | `make hotswap` found no host to take the identity from; `make activate` may be right |
 | `not_safe` | Another node may vote with this identity, or that cannot be ruled out |
 
 ## Confirmation codes

@@ -1,0 +1,6 @@
+---
+argument_specs:
+  main:
+    short_description: Move the voting identity here from the host that votes now
+    options:
+      sv_hotswap_idle_slots: {type: int, default: 300, description: "Slots without a leader slot that `make hotswap` needs, 300 is ~1 min."}

@@ -74,6 +74,12 @@ if [ "$builder" = harmonic ]; then
   echo "ok   harmonic: the real scheduler accepts its flags and keeps running"
 fi
 
+# `make hotswap` and `make activate` rely on this log line and on this flag.
+client_binary=$(echo /opt/sv-manager/releases/"$client"-*/bin/agave-validator)
+grep -qaF 'set-identity: from ' "$client_binary" || { echo "FAIL $builder: the client does not log the switch"; exit 1; }
+"$client_binary" set-identity --help | grep -q -- --do-not-require-vote-history || { echo "FAIL $builder: set-identity"; exit 1; }
+echo "ok   $builder: the real client can hand its identity over"
+
 # `make restart` stops a voting validator this way; ours is still downloading a snapshot.
 sudo -u solana /opt/sv-manager/releases/"$client"-*/bin/agave-validator --ledger /srv/solana/ledger exit --force
 sleep 5

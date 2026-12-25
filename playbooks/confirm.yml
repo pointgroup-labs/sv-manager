@@ -42,9 +42,16 @@
           become: true
           register: sv_host_state
 
+        - name: Look at the host that votes now
+          ansible.builtin.include_role:
+            name: hotswap
+            tasks_from: find
+            public: true
+          when: moves_identity | default(false)
+
         - name: Name this change
           pointgroup.sv_manager.code:
-            state: "{{ sv_host_state.state }}"
+            state: "{{ sv_host_state.state | combine({'others': sv_voters | default({})}) }}"
             paths: "{{ sv_plan.paths }}"
           register: sv_host_code
 

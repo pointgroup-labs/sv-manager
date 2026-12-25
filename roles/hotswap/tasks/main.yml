@@ -1,0 +1,85 @@
+---
+- name: Find the hosts with this vote account
+  ansible.builtin.include_tasks: find.yml
+
+- name: Choose the host to take the identity from
+  pointgroup.sv_manager.pair:
+    name: "{{ inventory_hostname }}"
+    here: "{{ sv_voters[inventory_hostname] }}"
+    others: "{{ sv_voters | dict2items | rejectattr('key', 'equalto', inventory_hostname) | items2dict }}"
+    vote_account: "{{ sv_vote_account }}"
+    resume_staked: >-
+      {{ dict([inventory_hostname] | product([sv_resume_staked | bool]))
+         | combine(dict(sv_others | zip(sv_others | map('extract', hostvars) | map(attribute='sv_resume_staked', default=true) | map('bool')))) }}
+  register: sv_pair
+
+- name: Say that there is nothing to do
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }} votes already."
+  when: sv_pair.source is none
+
+- name: Stop here
+  ansible.builtin.meta: end_host
+  when: sv_pair.source is none
+
+- name: Name both sides
+  ansible.builtin.set_fact:
+    sv_from: "{{ sv_pair.source }}"
+    sv_identity: "{{ sv_voters[inventory_hostname].staked }}"
+
+- name: Describe the hotswap
+  ansible.builtin.debug:
+    msg: >-
+      {{ sv_identity }} would move from {{ sv_from }} ({{ sv_voters[sv_from].version }}) to {{ inventory_hostname }}
+      ({{ sv_voters[inventory_hostname].version }}). Nobody votes for a few seconds.
+  when: ansible_check_mode
+
+- name: Wait until this host is ready and no leader slot is near (Ctrl-C is safe)
+  pointgroup.sv_manager.voter:
+    identity_link: "{{ sv_identity_link }}"
+    leader: "{{ sv_identity }}"
+    idle_slots: "{{ sv_hotswap_idle_slots }}"
+  become: true
+  become_user: "{{ sv_user }}"
+  register: sv_ready
+  until: sv_ready.ready or ansible_check_mode
+  retries: "{{ sv_restart_wait_minutes | int * 4 }}"
+  delay: 15
+
+- name: Say whether it can start
+  ansible.builtin.debug:
+    msg: "{{ 'Can start now' if sv_ready.ready else 'Has to wait' }}: {{ sv_ready.reason }}."
+  when: ansible_check_mode
+
+- name: Stop the preview here
+  ansible.builtin.meta: end_host
+  when: ansible_check_mode
+
+# Without retries Ansible does not look at `until`.
+- name: Require that the moment has come
+  ansible.builtin.assert:
+    that: sv_ready.ready
+    fail_msg: "Nothing changed: {{ sv_ready.reason }}. Try again later."
+    quiet: true
+  vars: {sv_refusal: wait}
+
+- name: Move the identity
+  ansible.builtin.include_tasks: move.yml
+
+- name: Say how long nobody voted
+  ansible.builtin.debug:
+    msg: "Nobody voted for about {{ '%.1f' | format([sv_taken.taken_at - sv_given.stopped_at, 0] | max) }} s."
+
+- name: Require votes
+  ansible.builtin.assert:
+    that: sv_taken.voting
+    fail_msg: >-
+      {{ inventory_hostname }} has the identity, but its vote account shows no new vote within a minute. Look at
+      `make status {{ sv_make_args }}` and at the validator's log.
+    quiet: true
+
+- name: Next step
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }} votes now. {{ sv_from }} runs unstaked and can be restarted at any time.
+      To move back, name it: `make hotswap {{ sv_make_args | replace(inventory_hostname, sv_from) }}`.

@@ -14,7 +14,7 @@ sv_play = $(if $(sv_json),@)$(if $(wildcard $(INVENTORY)),,$(error $(INVENTORY) 
 	$(if $(NODE),--limit $(NODE)) $(if $(DRYRUN),--check --diff) \
 	$(if $(CONFIRM),-e sv_confirm=$(CONFIRM)) $(if $(filter 0,$(WAIT)),$(sv_no_wait)) $(ARGS) pointgroup.sv_manager.$(1)
 
-.PHONY: deploy activate restart status migrate migrate-back builder-stop help
+.PHONY: deploy activate restart hotswap status migrate migrate-back builder-stop help
 
 deploy: ## Install or stage a change; starts only a new validator, unstaked
 	$(call sv_play,deploy)
@@ -24,6 +24,9 @@ activate: ## Start voting, once caught up and if no other node votes with this i
 
 restart: ## Apply what is staged, in a gap between leader slots
 	$(call sv_play,restart)
+
+hotswap: ## Move voting to NODE from the host that votes now, within seconds
+	$(call sv_play,hotswap)
 
 status: ## Show service, identity, sync, votes and TPU
 	$(call sv_play,status)

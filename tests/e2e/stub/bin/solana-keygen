@@ -12,4 +12,6 @@ if sys.argv[1] == "pubkey":
         text = ALPHABET[digit] + text
     print(text)
 else:
-    pathlib.Path(sys.argv[-1]).write_text(json.dumps([2] * 64))
+    other = pathlib.Path("/srv/unstaked-byte")
+    byte = int(other.read_text()) if other.exists() else 2
+    pathlib.Path(sys.argv[-1]).write_text(json.dumps([byte] * 64))

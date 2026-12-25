@@ -1,0 +1,27 @@
+---
+- name: Require one host
+  ansible.builtin.assert:
+    that: ansible_play_hosts_all | length == 1
+    fail_msg: "Name the one host that should vote from now on with NODE=<name>."
+    quiet: true
+  vars: {sv_refusal: needs_node}
+
+- name: Require another host with this vote account
+  ansible.builtin.assert:
+    that: sv_others | length > 0
+    fail_msg: "No other host in the inventory has the vote account {{ sv_vote_account }}, so there is nothing to move."
+    quiet: true
+  vars: {sv_refusal: invalid_settings}
+
+- name: Look at the validators of all hosts with this vote account
+  pointgroup.sv_manager.voter:
+    identity_link: "{{ hostvars[item].sv_keys_dir | default('/etc/sv-manager/keys') }}/identity.json"
+  delegate_to: "{{ item }}"
+  become: true
+  become_user: "{{ hostvars[item].sv_user | default('solana') }}"
+  loop: "{{ [inventory_hostname] + sv_others }}"
+  register: sv_answers
+
+- name: Keep the answers by host
+  ansible.builtin.set_fact:
+    sv_voters: "{{ dict(([inventory_hostname] + sv_others) | zip(sv_answers.results | map(attribute='voter'))) }}"

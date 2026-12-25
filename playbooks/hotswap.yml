@@ -1,0 +1,17 @@
+---
+- name: Guard
+  ansible.builtin.import_playbook: confirm.yml
+  vars:
+    moves_identity: true
+
+- name: Move voting to this host
+  hosts: all
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  roles:
+    - plan
+    - hotswap
+
+- name: Tell how to confirm the preview
+  ansible.builtin.import_playbook: preview.yml

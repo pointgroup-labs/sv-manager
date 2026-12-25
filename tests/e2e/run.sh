@@ -1,5 +1,5 @@
 #!/bin/bash
-# One scenario against a systemd container with a stub validator: lifecycle, activate, restart, port, migrate, settings, sidecar, host or agent.
+# One scenario against a systemd container with a stub validator: lifecycle, activate, restart, port, migrate, settings, sidecar, host, agent, hotswap or failover.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 scenario=$1
@@ -11,13 +11,10 @@ work=$(mktemp -d)
 cleanup() {
   # Loop devices belong to the Docker host and outlive the container.
   docker exec "$name" bash -c 'umount /mnt/solana; for f in /srv/*.img; do losetup -j "$f" | cut -d: -f1 | xargs -r losetup -d; done' >/dev/null 2>&1 || true
-  docker rm -f "$name" >/dev/null 2>&1 || true
+  docker rm -f "$name" "$name-b" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
-
-docker run -d --name "$name" --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
-  "geerlingguy/docker-ubuntu${UBUNTU:-2404}-ansible:latest" >/dev/null
 
 # Two "versions" of the stub client; the flag list is the real one.
 for version in 1 2; do
@@ -28,9 +25,12 @@ for version in 1 2; do
   tar -czf "$work/v$version.tar.gz" -C "$work/v$version" release
 done
 sha() { python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$1"; }
-docker cp -q "$work/v1.tar.gz" "$name:/srv/"
-docker cp -q "$work/v2.tar.gz" "$name:/srv/"
-docker exec -i "$name" bash -e <<'IN'
+start_node() { # <container>
+  docker run -d --name "$1" --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
+    "geerlingguy/docker-ubuntu${UBUNTU:-2404}-ansible:latest" >/dev/null
+  docker cp -q "$work/v1.tar.gz" "$1:/srv/"
+  docker cp -q "$work/v2.tar.gz" "$1:/srv/"
+  docker exec -i "$1" bash -e <<'IN'
 apt-get install -qq git >/dev/null 2>&1 || { apt-get update -qq; apt-get install -qq git >/dev/null 2>&1; }
 mkdir /srv/stub-sidecar && cd /srv/stub-sidecar && git init -q
 cat > sidecar.sh <<'S'
@@ -47,6 +47,8 @@ systemd-run --quiet --unit cluster-rpc /srv/cluster/cluster-rpc --ledger /srv/cl
   --authorized-voter /srv/cluster/staked.json --vote-account Vote111111111111111111111111111111111111111 --rpc-port 8900
 chmod -R a+rX /srv && git config --system --add safe.directory '*'
 IN
+}
+start_node "$name"
 
 mkdir -p "$work/keys/node" "$work/inventory"
 python3 -c 'print([1] * 64)' > "$work/keys/node/identity.json"
@@ -464,6 +466,95 @@ PY
 
   call status 'h["report"]["staked"] and h["report"]["service"] == "active" and not h["report"]["restart_needed"]' "$mainnet"
   step "status is data"
+}
+
+ledger=/mnt/solana/ledger
+b() { docker exec "$name-b" "$@"; }
+voters() { echo "$(identity) $(b cat $ledger/running-identity)"; }
+
+# Two hosts of a failover pair, `node` votes and `b` is ready.
+pair() {
+  start_node "$name-b"
+  docker exec "$name-b" bash -c 'echo 4 > /srv/unstaked-byte'
+  cp -R "$work/keys/node" "$work/keys/b"
+  python3 - "$work/inventory/testnet.yml" "$name-b" <<'PY'
+import sys, yaml
+path, container = sys.argv[1:]
+inventory = yaml.safe_load(open(path))
+hosts = inventory["all"]["hosts"]
+hosts["node"]["sv_resume_staked"] = False
+hosts["b"] = {**hosts["node"], "ansible_host": container}
+yaml.safe_dump(inventory, open(path, "w"))
+PY
+  sv deploy "" NODE=all || fail deploy
+  spare=$(b cat $ledger/running-identity)
+  sv activate "" NODE=node || fail activate
+  for host in on b; do $host touch /tmp/voted-before; done
+}
+history() { on su solana -c "echo first vote > $ledger/vote_history-$staked.bin"; }
+
+hotswap() {
+  pair
+  sv hotswap "" NODE=b && fail "moved without a vote history"
+  grep -q 'has no vote history' "$work/out" || fail "refusal names the history"
+  history
+  step "a hotswap needs a voter with a history"
+  sv hotswap "-e sv_resume_staked=true" NODE=b && fail "a host of the pair may boot staked"
+  grep -q 'sv_resume_staked: false' "$work/out" || fail "refusal names the setting"
+  step "no host of the pair may boot staked"
+  sv hotswap "" NODE=b DRYRUN=1 || fail preview
+  expect "the preview changes nothing" "$(voters)" "$staked $spare"
+
+  sv hotswap "" NODE=b || fail hotswap
+  grep -Eo 'Nobody voted for about [0-9.]+ s' "$work/out" || fail "the report says how long nobody voted"
+  expect "the identity moves" "$(voters)" "$unstaked $staked"
+  expect "with the very last vote" "$(b cat $ledger/vote_history-$staked.bin)" "last vote"
+  expect "both hosts boot unstaked" "$(on readlink /etc/sv-manager/keys/identity.json) $(b readlink /etc/sv-manager/keys/identity.json)" \
+    "/etc/sv-manager/keys/unstaked.json /etc/sv-manager/keys/unstaked.json"
+  sv hotswap "" NODE=b || fail "second hotswap"
+  grep -q 'votes already' "$work/out" || fail "a repeat has nothing to do"
+  step "a repeat changes nothing"
+  sv hotswap "" NODE=node || fail "hotswap back"
+  expect "and moves back" "$(voters)" "$staked $spare"
+}
+
+# What can go wrong while the identity moves, and a dead host.
+failover() {
+  pair
+  history
+  b touch /tmp/refuse
+  sv hotswap "" NODE=b && fail "a refusal was called a success"
+  grep -q 'node votes again' "$work/out" || fail "the report says who votes"
+  expect "the old host votes again if the new one refuses" "$(voters)" "$staked $spare"
+  expect "and no outdated history stays behind" "$(b bash -c "ls $ledger | grep -c vote_history" || true)" 0
+  b rm /tmp/refuse
+
+  on touch /tmp/mute
+  sv hotswap "" NODE=b && fail "went on although voting may not have stopped"
+  grep -q 'does not confirm that voting has stopped' "$work/out" || fail "the report names the log"
+  expect "without a confirmation the identity stays" "$(voters)" "$staked $spare"
+  on rm /tmp/mute; sleep 2
+
+  on su solana -c "flock $ledger/.sv-manager-hotswap sleep 25" & holder=$!
+  sv hotswap "" NODE=b && fail "two hotswaps at once"
+  grep -q 'another hotswap runs' "$work/out" || fail "refusal names the other hotswap"
+  expect "only one hotswap at a time" "$(voters)" "$staked $spare"
+  wait "$holder"
+
+  (until [ "$(identity)" = "$unstaked" ]; do sleep 0.1; done; docker pause "$name-b" >/dev/null) & breaker=$!
+  sv hotswap "" NODE=b && fail "a lost connection was called a success"
+  wait "$breaker"; docker unpause "$name-b" >/dev/null
+  grep -q 'It is unclear who votes' "$work/out" || fail "the report says what is unknown"
+  expect "after a lost connection nobody votes" "$(voters)" "$unstaked $spare"
+  sv hotswap "" NODE=b && fail "moved an identity that nobody runs"
+  grep -q 'If nobody votes, use' "$work/out" || fail "refusal names make activate"
+  sv activate "" NODE=node || fail "the way out that the report names"
+  expect "and the named way out works" "$(voters)" "$staked $spare"
+
+  docker rm -f "$name" >/dev/null
+  b rm -f "$ledger/vote_history-$staked.bin"
+  sv activate "" NODE=b || fail "failover"
+  expect "a dead host is replaced without its history" "$(b cat $ledger/running-identity)" "$staked"
 }
 
 "$scenario"

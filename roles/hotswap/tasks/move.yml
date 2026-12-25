@@ -1,0 +1,70 @@
+---
+- name: Move the identity
+  vars:
+    # The previous host has its complete vote history, and `activate` refuses if the other one votes.
+    sv_unclear: >-
+      It is unclear who votes. Look at `make status` of both hosts. If nobody votes, run
+      `make activate {{ sv_make_args | replace(inventory_hostname, sv_from) }}`.
+  block:
+    - name: Stop voting there
+      pointgroup.sv_manager.give_identity:
+        identity: "{{ sv_identity }}"
+      delegate_to: "{{ sv_from }}"
+      become: true
+      become_user: "{{ hostvars[sv_from].sv_user | default('solana') }}"
+      register: sv_given
+      ignore_unreachable: true
+
+    - name: Require that voting has stopped
+      ansible.builtin.assert:
+        that: sv_given.votes is defined
+        quiet: true
+
+    - name: Start voting here
+      pointgroup.sv_manager.take_identity:
+        identity: "{{ sv_identity }}"
+        votes: "{{ sv_given.votes }}"
+      become: true
+      become_user: "{{ sv_user }}"
+      register: sv_taken
+      ignore_unreachable: true
+
+    - name: Require an answer
+      ansible.builtin.assert:
+        that: sv_taken.voting is defined
+        quiet: true
+  rescue:
+    # A lost connection ends up here as well, and without `ansible_failed_result`.
+    - name: Report that voting did not stop
+      ansible.builtin.fail:
+        msg: >-
+          {{ sv_from }}: {{ sv_given.msg | default('no answer') }}
+          {{ sv_unclear if sv_given.unreachable | default(false) else '' }}
+      when: sv_given.votes is not defined
+
+    # Only a clear no from this host allows the other one to vote again.
+    - name: Report an unknown outcome
+      ansible.builtin.fail:
+        msg: "{{ inventory_hostname }}: {{ sv_taken.msg | default('no answer') }} {{ sv_unclear }}"
+      when: sv_taken.took | default(true)
+
+    - name: Give the identity back
+      pointgroup.sv_manager.take_identity:
+        identity: "{{ sv_identity }}"
+      delegate_to: "{{ sv_from }}"
+      become: true
+      become_user: "{{ hostvars[sv_from].sv_user | default('solana') }}"
+      register: sv_returned
+      ignore_errors: true  # noqa: ignore-errors
+      ignore_unreachable: true
+
+    - name: Report that the other host votes again
+      ansible.builtin.fail:
+        msg: "{{ inventory_hostname }} refused, so {{ sv_from }} votes again: {{ sv_taken.msg }}"
+      when: sv_returned.voting | default(false)
+
+    - name: Report that nobody votes
+      ansible.builtin.fail:
+        msg: >-
+          NOBODY VOTES. {{ inventory_hostname }} refused: {{ sv_taken.msg }}. {{ sv_from }} did not start again:
+          {{ sv_returned.msg | default('it shows no new vote') }}. {{ sv_unclear }}

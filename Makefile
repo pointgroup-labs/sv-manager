@@ -4,7 +4,7 @@ INSTALLED = $(SV_COLLECTIONS)/.installed
 
 .PHONY: install lint test e2e
 
-deploy activate restart status migrate migrate-back builder-stop: | $(INSTALLED)
+deploy activate restart hotswap status migrate migrate-back builder-stop: | $(INSTALLED)
 
 # The repository is itself a collection; the link lets Ansible find it by name.
 install: ## Install the Ansible collections this tool needs
@@ -26,7 +26,7 @@ test: ## Developers: unit tests
 	pytest -q tests/unit
 
 e2e: | $(INSTALLED) ## Developers: every scenario in a systemd container
-	$(MAKE) -j4 e2e-port e2e-activate e2e-settings e2e-migrate e2e-lifecycle e2e-restart e2e-sidecar e2e-host e2e-agent
+	$(MAKE) -j4 e2e-port e2e-activate e2e-settings e2e-migrate e2e-lifecycle e2e-restart e2e-sidecar e2e-host e2e-agent e2e-hotswap e2e-failover
 
 e2e-%:
 	tests/e2e/run.sh $*

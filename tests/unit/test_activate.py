@@ -5,6 +5,7 @@ import pytest
 from activate import check_nobody_votes
 from solana import Refused, RpcError, point_link
 
+FINALIZED = [{"commitment": "finalized"}]
 NODE = {
     "cluster_rpc": "cluster",
     "local_rpc": "local",
@@ -22,6 +23,7 @@ class Cluster:
     def __init__(self, **changes):
         self.slots = changes.get("slots", [1000, 1070])
         self.votes = changes.get("votes", [500, 500])
+        self.finalized = changes.get("finalized", 1040)
         self.owner = changes.get("owner", "Staked")
         self.peers = changes.get("peers", [{"pubkey": "Other", "gossip": "1.1.1.1:1"}])
         self.health = changes.get("health", "ok")
@@ -38,7 +40,7 @@ class Cluster:
         return {
             "getHealth": lambda: self.health,
             "getGenesisHash": lambda: self.genesis[url],
-            "getSlot": lambda: self.slots.pop(0),
+            "getSlot": lambda: self.finalized if params == FINALIZED else self.slots.pop(0),
             "getClusterNodes": lambda: self.peers,
         }[method]()
 
@@ -74,6 +76,7 @@ def test_the_past_of_this_host_is_no_other_node():
         ({"known": False}, "does not know vote account"),
         ({"genesis": "X"}, "another cluster"),
         ({"health": "behind"}, "not caught up"),
+        ({"finalized": 1007}, "not finalized yet"),
     ],
 )
 def test_anything_suspicious_is_refused(changes, reason):

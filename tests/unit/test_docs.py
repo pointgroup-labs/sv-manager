@@ -27,7 +27,7 @@ def test_every_variable_exists():
 
 def test_every_reason_is_documented():
     text = "\n".join(path.read_text() for path in CODE)
-    used = set(re.findall(r"""(?:sv_refusal: |refusal=["']|reason = ["'])([a-z_]+)""", text))
+    used = set(re.findall(r"""(?:sv_refusal: |refusal=["']|reason = ["']|Problem\(\s*["'])([a-z_]+)""", text))
     listed = (ROOT / "docs/agents.md").read_text().partition("## Reasons")[2].partition("##")[0]
     assert used == set(re.findall(r"^\| `([a-z_]+)` \|", listed, re.M)) - {"reason"}
 

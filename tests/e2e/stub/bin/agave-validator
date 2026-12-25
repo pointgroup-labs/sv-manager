@@ -38,7 +38,20 @@ if "contact-info" in argv:
     print(json.dumps({"id": running.read_text()}))
     sys.exit()
 if "set-identity" in argv:
-    running.write_text(pubkey(argv[-1]))
+    old, new, voter = running.read_text(), pubkey(argv[-1]), (ledger / "staked").read_text()
+    has_votes = (ledger / f"vote_history-{new}.bin").exists() or "--do-not-require-vote-history" in argv
+    if new == voter and pathlib.Path("/tmp/voted-before").exists() and not has_votes:
+        sys.exit(f"Unable to load vote history file for identity {new}")
+    if new == voter and pathlib.Path("/tmp/refuse").exists():
+        sys.exit("refused on request")
+    running.write_text(new)
+    # Like the real one: the voting thread switches later and votes until then.
+    late = "sleep 1; "
+    if old == voter:
+        late += f"echo last vote > {ledger}/vote_history-{old}.bin; "
+    if not pathlib.Path("/tmp/mute").exists():
+        late += f"echo 'WARN set-identity: from {old} to {new}' >> {(ledger / 'log-path').read_text()}"
+    subprocess.Popen(["bash", "-c", late], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     sys.exit()
 
 if "exit" in argv:
@@ -57,6 +70,10 @@ signal.signal(signal.SIGUSR1, lambda *_: (ledger / "reopened").write_text("yes")
 (ledger / "snapshots-dir").write_text(value("--snapshots"))
 running.write_text(pubkey(value("--identity")))
 staked = pubkey(value("--authorized-voter"))
+(ledger / "staked").write_text(staked)
+if "--log" in argv:
+    (ledger / "log-path").write_text(value("--log"))
+    open(value("--log"), "a").close()
 
 
 class Rpc(http.server.BaseHTTPRequestHandler):

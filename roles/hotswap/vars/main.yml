@@ -1,0 +1,4 @@
+---
+sv_others: >-
+  {{ groups['all'] | difference([inventory_hostname]) | map('extract', hostvars) | selectattr('sv_vote_account', 'defined')
+     | selectattr('sv_vote_account', 'equalto', sv_vote_account) | map(attribute='inventory_hostname') | list }}

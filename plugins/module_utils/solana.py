@@ -6,6 +6,8 @@ import time
 import urllib.request
 
 MIN_SLOTS_SEEN = 10
+# A node votes at most for the leader window it is in and the next one.
+VOTES_AHEAD = 8
 IDENTITY_NOT_IN_SCHEDULE = -32022
 
 
@@ -66,11 +68,18 @@ def _sample(call, url, vote_account):
     state = read_vote(url, vote_account, call)
     if state is None:
         raise Refused(f"the cluster does not know vote account {vote_account}")
-    return {"slot": call(url, "getSlot"), "node": state[0], "last_vote": state[1]}
+    return {
+        "slot": call(url, "getSlot", [{"commitment": "processed"}]),
+        "node": state[0],
+        "last_vote": state[1],
+    }
 
 
 def check_vote_is_idle(node, identity, call=rpc, sleep=time.sleep):
-    """Raise Refused unless the cluster advances while the vote account stays silent."""
+    """Raise Refused unless the cluster advances while the vote account stays silent.
+
+    Returns the slot at the start.
+    """
     cluster = node["cluster_rpc"]
     try:
         before = _sample(call, cluster, node["vote_account"])
@@ -89,6 +98,7 @@ def check_vote_is_idle(node, identity, call=rpc, sleep=time.sleep):
             f"{identity} is voting on another node right now "
             f"(last vote moved {before['last_vote']} -> {after['last_vote']})"
         )
+    return before["slot"]
 
 
 def point_link(link, target):
@@ -118,8 +128,8 @@ def duration(seconds):
     return f"{seconds} s" if seconds < 120 else f"{seconds // 60} min"
 
 
-def moment(node, identity, call=rpc):
-    """Say whether the voting validator `identity` can stop now: `(ready, reason, seconds until it may)`."""
+def leader_gap(node, identity, call=rpc):
+    """Say whether `identity` leads no slot soon: `(ready, reason, seconds until then)`."""
     local = node["local_rpc"]
     epoch = call(local, "getEpochInfo")
     first = epoch["absoluteSlot"] - epoch["slotIndex"]
@@ -146,7 +156,15 @@ def moment(node, identity, call=rpc):
             f"the next epoch starts in {duration(seconds)}"
         )
         return False, reason, seconds
+    return True, "no leader slot is near", 0
 
+
+def moment(node, identity, call=rpc):
+    """Say whether the voting validator `identity` can stop now: `(ready, reason, seconds until it may)`."""
+    local = node["local_rpc"]
+    ready, reason, seconds = leader_gap(node, identity, call)
+    if not ready:
+        return ready, reason, seconds
     try:
         call(local, "getHealth")
     except RpcError as error:
@@ -156,4 +174,4 @@ def moment(node, identity, call=rpc):
     percent = 100 * delinquent / max(1, current + delinquent)
     if percent > node["max_delinquent"]:
         return False, f"{percent:.1f} % of the cluster's stake is delinquent", 0
-    return True, "no leader slot is near", 0
+    return ready, reason, seconds

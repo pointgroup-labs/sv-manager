@@ -1,7 +1,6 @@
 #!/usr/bin/python
 """Switch a running validator to its staked identity, if nobody else votes with it."""
 
-import json
 import os
 import time
 
@@ -27,12 +26,10 @@ author: Point Group Labs (@pointgroup-labs)
 
 try:
     from ansible.module_utils.basic import AnsibleModule
-    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.service import (
-        VALIDATOR,
-        as_running,
-        process_of,
-    )
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.identity import Unknown, Validator
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.service import as_running
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.solana import (
+        VOTES_AHEAD,
         Refused,
         RpcError,
         check_vote_is_idle,
@@ -40,8 +37,10 @@ try:
         rpc,
     )
 except ImportError:  # unit tests import the file directly
-    from service import VALIDATOR, as_running, process_of
-    from solana import Refused, RpcError, check_vote_is_idle, point_link, rpc
+    from identity import Unknown, Validator
+
+    from service import as_running
+    from solana import VOTES_AHEAD, Refused, RpcError, check_vote_is_idle, point_link, rpc
 
 
 def check_nobody_votes(node, call=rpc, sleep=time.sleep):
@@ -54,7 +53,10 @@ def check_nobody_votes(node, call=rpc, sleep=time.sleep):
         if call(cluster, "getGenesisHash") != call(node["local_rpc"], "getGenesisHash"):
             raise Refused(f"{cluster} serves another cluster than this validator")
 
-        check_vote_is_idle(node, identity, call, sleep)
+        seen = check_vote_is_idle(node, identity, call, sleep)
+        # Its votes may be on the other node only. They bind nobody once those slots are finalized.
+        if call(node["local_rpc"], "getSlot", [{"commitment": "finalized"}]) < seen + VOTES_AHEAD:
+            raise Refused("the slots it last voted on are not finalized yet, try again later")
         # Gossip keeps a staked node for about an epoch after it stopped, also this host's own past.
         peers = call(node["local_rpc"], "getClusterNodes")
         here = {peer.get("gossip") for peer in peers if peer["pubkey"] == node["unstaked_pubkey"]}
@@ -88,10 +90,10 @@ def main():
         },
         supports_check_mode=True,
     )
-    process = process_of(VALIDATOR)
-    if process is None:
+    validator = Validator(module)
+    if validator.process is None:
         module.fail_json(msg="The validator does not run.")
-    node = as_running(module.params, process)
+    node = as_running(module.params, validator.process)
 
     if node["votes_for"] != node["vote_account"]:
         module.fail_json(
@@ -100,16 +102,10 @@ def main():
             refusal="restart_first",
         )
 
-    def validator(*arguments):
-        return module.run_command([process["program"], "--ledger", node["ledger"], *arguments])
-
-    def running_identity():
-        code, output, error = validator("contact-info", "--output", "json")
-        if code != 0:
-            module.fail_json(msg=f"Cannot read the running identity: {error.strip() or output.strip()}")
-        return json.loads(output)["id"]
-
-    identity = running_identity()
+    try:
+        identity = validator.identity()
+    except Unknown as error:
+        module.fail_json(msg=f"Cannot read the running identity: {error}")
     already_active = identity == node["staked_pubkey"]
     if not already_active:
         if identity != node["unstaked_pubkey"]:
@@ -125,13 +121,15 @@ def main():
             module.fail_json(msg=f"Refused, nothing changed: {refusal}", refusal="not_safe")
         if module.check_mode:
             module.exit_json(changed=True, identity=identity)
-        code, output, error = validator("set-identity", node["staked_keypair"])
-        now = running_identity()
-        if code != 0 or now != node["staked_pubkey"]:
-            module.fail_json(
-                msg=f"The identity was not switched, the validator now runs {now}: "
-                f"{error.strip() or output.strip()}"
+        has_history = os.path.exists(validator.history(node["staked_pubkey"]))
+        try:
+            problem = validator.switch(
+                node["staked_keypair"], *([] if has_history else ["--do-not-require-vote-history"])
             )
+        except Unknown as error:
+            module.fail_json(msg=f"The validator may or may not vote now, see `make status`: {error}")
+        if problem:
+            module.fail_json(msg=f"The identity was not switched: {problem}")
 
     link = node["identity_link"]
     boot = node["staked_keypair" if node["resume_staked"] else "unstaked_keypair"]
