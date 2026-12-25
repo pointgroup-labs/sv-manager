@@ -39,7 +39,7 @@
 - name: Require a receiver that accepts metrics
   ansible.builtin.assert:
     # 400: some receivers refuse an empty request, but only after they accepted the token.
-    that: sv_answer in [200, 202, 204, 400]
+    that: sv_answer | int in [200, 202, 204, 400]
     fail_msg: >-
       {{ sv_metrics_url }} does not accept metrics from this host: {{ {
         '-1': 'no connection', '401': 'wrong user or token (401)', '403': 'the token may not write metrics (403)',

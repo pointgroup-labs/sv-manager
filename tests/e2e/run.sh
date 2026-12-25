@@ -541,7 +541,7 @@ metrics() {
   grep -Eq 'changed=0 ' "$work/out" || fail "second deploy with metrics changed something"
   step "second deploy with metrics changes nothing"
   for _ in {1..40}; do
-    [ "$(query 'solana_validator_delinquent')" ] && [ "$(query 'node_load1')" ] && break
+    [ "$(query 'solana_validator_leader_slots_by_epoch_total')" ] && [ "$(query 'node_load1')" ] && break
     sleep 5
   done
   expect "the vote account's balance arrives" "$(query 'solana_account_balance{validator="node",cluster="testnet",address=~"Vote.+"}')" 10
