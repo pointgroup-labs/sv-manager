@@ -24,7 +24,8 @@ def message_of(result):
     failed = [item for item in result.get("results", []) if isinstance(item, dict) and item.get("failed")]
     if failed:
         return "\n".join(message_of(item) for item in failed)
-    message = result.get("msg") or result.get("reason") or "failed without a message"
+    hidden = "the output is hidden, because it could show a secret" if "censored" in result else None
+    message = result.get("msg") or result.get("reason") or hidden or "failed without a message"
     if isinstance(message, list):
         message = "\n".join(map(str, message))
     detail = str(result.get("stderr") or "").strip()
@@ -63,6 +64,8 @@ class Report:
 
     def failed(self, name, task, result, reason=None):
         reason = result.get("refusal") or reason
+        if result.get("ready") is False:  # it used up its attempts
+            reason = "wait"
         outcome = {None: "failed", "wait": "waiting"}.get(reason, "refused")
         host = self.host(name)
         host.update(outcome=outcome, task=task, message=message_of(result))
@@ -85,6 +88,8 @@ class Report:
                 host.pop("retry_after_seconds", None)
         # Nothing matched NODE, or the run ended before the first task.
         outcome = min(outcomes, key=WORST_FIRST.index) if outcomes else "failed"
+        if outcome == "ok" and not self.worked:
+            outcome = "not_run"  # such as with --tags
         result = {"schema": 1, "command": self.command, "dry_run": self.dry_run, "outcome": outcome}
         if self.dry_run and outcome == "ok" and self.confirm:
             result["confirm"] = self.confirm

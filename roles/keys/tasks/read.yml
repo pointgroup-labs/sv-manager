@@ -12,13 +12,4 @@
   vars: {sv_refusal: not_deployed}
 
 - name: Read the public keys
-  ansible.builtin.command: "{{ sv_release_dir }}/bin/solana-keygen pubkey {{ item }}"
-  loop: ["{{ sv_staked_identity }}", "{{ sv_unstaked_identity }}"]
-  register: sv_pubkeys
-  changed_when: false
-  check_mode: false
-
-- name: Keep the public keys
-  ansible.builtin.set_fact:
-    sv_staked_pubkey: "{{ sv_pubkeys.results[0].stdout }}"
-    sv_unstaked_pubkey: "{{ sv_pubkeys.results[1].stdout }}"
+  ansible.builtin.include_tasks: pubkeys.yml

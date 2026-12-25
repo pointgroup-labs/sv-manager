@@ -64,3 +64,13 @@ def test_a_loop_names_the_item_that_failed():
 
 def test_no_host_is_a_failure():
     assert report().summary()["outcome"] == "failed"
+
+
+def test_a_run_without_tasks_is_not_a_success():
+    assert report().summary()["outcome"] != "ok"
+
+
+def test_a_missed_moment_is_waiting():
+    run = report()
+    run.failed("a", "Restart", {"ready": False, "reason": "the next gap is in 9 min"})
+    assert run.summary()["hosts"]["a"]["outcome"] == "waiting"

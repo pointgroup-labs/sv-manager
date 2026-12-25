@@ -21,7 +21,7 @@ def test_every_command_exists():
 def test_every_variable_exists():
     specs = "".join(path.read_text() for path in ROOT.glob("roles/*/meta/argument_specs.yml"))
     for path in DOCUMENTS:
-        used = set(re.findall(r"\bsv_[a-z_]*[a-z]\b", path.read_text())) - {"sv_manager"}
+        used = set(re.findall(r"\bsv_[a-z_]*[a-z]\b", path.read_text())) - {"sv_manager", "sv_plan"}
         assert not {name for name in used if f"{name}:" not in specs}, path
 
 

@@ -2,6 +2,7 @@
 """Restart a validator into its staged bundle, or say when that is possible."""
 
 import os
+import pathlib
 import shutil
 import signal
 import time
@@ -85,6 +86,15 @@ def main():
         os.chmod(f"{UNITS}/{VALIDATOR}", 0o644)
         systemctl("daemon-reload")
 
+    def compare(name):
+        def read(link):
+            path = f"{link}/{name}"
+            return pathlib.Path(path).read_text() if os.path.exists(path) else ""
+
+        before, after = read(current), read(staged)
+        headers = {"before_header": f"current/{name}", "after_header": f"staged/{name}"}
+        return {**headers, "before": before, "after": after} if before != after else None
+
     def step_back():
         if previous:
             point_link(current, previous)
@@ -127,6 +137,7 @@ def main():
             ready=ready,
             reason=reason,
             wait_seconds=seconds,
+            diff=[change for change in map(compare, ("start.sh", "builder.conf")) if change],
             warning=goes_back(old, f"{node['root']}/{target}") if running else "",
         )
 
@@ -134,6 +145,7 @@ def main():
     if os.path.exists(f"{UNITS}/{SIDECAR}"):
         systemctl("stop", SIDECAR, check=False)  # its ExecStopPost restores the TPU while that is possible
     point_link(current, target)
+    os.utime(current, follow_symlinks=False)  # part of the confirmation code
     install_unit()
 
     stopped_at = time.time() if running else 0

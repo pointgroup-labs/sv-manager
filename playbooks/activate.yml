@@ -45,7 +45,9 @@
     - name: Require a validator that has caught up
       ansible.builtin.assert:
         that: sv_probe.healthy or ansible_check_mode
-        fail_msg: "Nothing changed: the validator has not caught up yet: {{ sv_probe.health }}."
+        fail_msg: >-
+          Nothing changed: the validator has not caught up yet: {{ sv_probe.health }}. It has restarted {{ sv_probe.restarts }} times by
+          itself; if that number grows, it keeps crashing.
         quiet: true
       vars: {sv_refusal: wait}
 

@@ -1,32 +1,23 @@
 """Name one command on one host with these settings, this sv-manager and this state of the host."""
 
-import hashlib
 import json
 import pathlib
 
 from ansible import context
 from ansible.errors import AnsibleError
 from ansible.plugins.action import ActionBase
-from ansible_collections.pointgroup.sv_manager.plugins.action.plan import known_names
+from ansible_collections.pointgroup.sv_manager.plugins.module_utils.settings import (
+    digest,
+    digest_files,
+    known_names,
+)
 
 ROOT = pathlib.Path(__file__).parents[2]
-# These say how long to wait, not what to do.
-WAITING = {"sv_restart_wait_minutes", "sv_catch_up_minutes", "sv_wait_healthy"}
-
-
-def digest(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()
-
-
-def digest_files(directories):
-    return digest(
-        [
-            [str(path.relative_to(directory)), hashlib.sha256(path.read_bytes()).hexdigest()]
-            for directory in map(pathlib.Path, directories)
-            for path in sorted(directory.rglob("*"))
-            if path.is_file() and path.suffix != ".pyc"
-        ]
-    )
+# How long to wait is not what to do, and of these directories the content counts.
+LEFT_OUT = {
+    "sv_restart_wait_minutes", "sv_catch_up_minutes", "sv_wait_healthy",
+    "sv_client_paths", "sv_builder_paths", "sv_local_keys_dir",
+}  # fmt: skip
 
 
 class ActionModule(ActionBase):
@@ -34,26 +25,37 @@ class ActionModule(ActionBase):
 
     def run(self, tmp=None, task_vars=None):
         result = super().run(tmp, task_vars)
-
-        def value(name):
+        result["changed"] = False
+        command = context.CLIARGS["args"][0].rpartition(".")[2]
+        settings = {}
+        for name in sorted((known_names() - LEFT_OUT) & set(task_vars)):
             try:
-                return self._templar.template(task_vars[name])
+                settings[name] = self._templar.template(task_vars[name])
             except AnsibleError:
-                return str(task_vars[name])  # needs a variable of a role that has not run yet
+                return {
+                    **result,
+                    "failed": True,
+                    "refusal": "invalid_settings",
+                    "msg": f"{name} has no value here.",
+                }
 
-        names = sorted((known_names() - WAITING) & set(task_vars))
-        keypair = pathlib.Path(value("sv_local_keys_dir")) / "identity.json"
+        state, identity = self._task.args["state"], None
+        if command == "migrate":
+            # It installs before it waits for a good moment, and has to go on with the same code.
+            state = {name: state[name] for name in ("machine", "running")}
+        if command in ("deploy", "migrate"):
+            keypair = pathlib.Path(self._templar.template(task_vars["sv_local_keys_dir"]), "identity.json")
+            if keypair.is_file():
+                identity = json.loads(keypair.read_text())[32:]  # the public half
         sources = [ROOT / name for name in ("playbooks", "plugins", "roles")]
         result["code"] = digest(
             {
                 "playbooks": context.CLIARGS["args"],
-                "host": [value(name) for name in ("inventory_hostname", "ansible_host") if name in task_vars],
-                "settings": {name: value(name) for name in names},
-                # The public half only.
-                "identity": json.loads(keypair.read_text())[32:] if keypair.is_file() else None,
+                "host": task_vars["inventory_hostname"],
+                "settings": settings,
+                "identity": identity,
                 "files": digest_files([*sources, *self._task.args["paths"]]),
-                "state": self._task.args["state"],
+                "state": state,
             }
         )
-        result["changed"] = False
         return result

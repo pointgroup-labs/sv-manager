@@ -11,33 +11,39 @@
     - plan
     - preflight
   tasks:
-    - name: Look for an earlier deploy
+    - name: Read the running bundle
       ansible.builtin.stat:
-        path: "{{ sv_release_dir }}"
-      register: sv_installed
+        path: "{{ sv_root }}/current"
+      register: sv_current
 
-    - name: Describe what a preview cannot show
+    - name: Describe the first deploy
       ansible.builtin.debug:
-        msg: >-
-          {{ sv_plan.client }} {{ sv_plan.version }} is not on this host yet, so the preview has no details. The deploy would check and set up
-          the host, install that release and stage it with the builder {{ sv_plan.builder }}. A validator that sv-manager already runs keeps
-          running until `make restart`; a new one starts unstaked.
-      when: ansible_check_mode and not sv_installed.stat.exists
+        msg: |
+          sv-manager has not started a validator here yet, so the preview has no details. The deploy would:
+          {% for disk in sv_disks | default([]) %}
+          - format {{ disk.device }} if it is empty and mount it at {{ disk.path }}
+          {% endfor %}
+          - install packages, create the user {{ sv_user }} and set kernel limits
+          {% if sv_firewall | default(true) | bool %}
+          - turn the firewall on, with only SSH and the ports {{ sv_port_range }} open
+          {% endif %}
+          {% if sv_plan.chrony is not none %}
+          - replace /etc/chrony/chrony.conf with the settings of {{ sv_plan.builder }}
+          {% endif %}
+          - install {{ sv_plan.client }} {{ sv_plan.version }} with the builder {{ sv_plan.builder }}
+          - copy the identity of this host from {{ sv_local_keys_dir }}
+          - start the validator, unstaked
+      when: ansible_check_mode and not sv_current.stat.exists
 
-    - name: Stop the preview here, the next steps need an installed release
+    - name: Stop the preview here
       ansible.builtin.meta: end_host
-      when: ansible_check_mode and not sv_installed.stat.exists
+      when: ansible_check_mode and not sv_current.stat.exists
 
     - name: Set up the host
       ansible.builtin.include_role:
         name: "{{ item }}"
         public: true
       loop: [host, release, keys, bundle]
-
-    - name: Read the running bundle
-      ansible.builtin.stat:
-        path: "{{ sv_root }}/current"
-      register: sv_current
 
     # The unstaked identity cannot vote, so the first start needs no decision.
     - name: Start a new validator

@@ -419,6 +419,8 @@ PY
 
   call deploy 'h["outcome"] == "refused" and h["reason"] == "needs_confirm" and not h["changes"]' "$mainnet"
   call deploy 'h["reason"] == "invalid_settings" and "did you mean sv_builder" in h["message"]' ARGS="-e sv_buildr=jito"
+  call deploy 'h["reason"] == "invalid_settings"' ARGS="-e sv_plan={}"
+  call deploy 'h["reason"] == "invalid_settings" and "sv_code is unknown" in h["message"]' ARGS="-e sv_code=1"
   step "a refusal has a reason and a message"
   call deploy 'r["outcome"] == "ok" and r["dry_run"] and r["confirm"] in h["next"]' DRYRUN=1 "$mainnet"
   code=$(field confirm)
@@ -426,8 +428,17 @@ PY
   call deploy 'h["reason"] == "plan_changed"' CONFIRM="$code" ARGS="-e sv_cluster=mainnet -e sv_rpc_port=8898"
   call restart 'h["reason"] == "plan_changed"' CONFIRM="$code" "$mainnet"
   step "a code fits only what was previewed"
+  on mv /srv/v1.tar.gz /srv/moved.tar.gz
+  call deploy 'h["outcome"] == "failed"' CONFIRM="$code" "$mainnet"
+  on mv /srv/moved.tar.gz /srv/v1.tar.gz
+  call deploy 'r["outcome"] == "ok" and r["confirm"]' DRYRUN=1 "$mainnet"
+  code=$(field confirm)
+  step "an interrupted first deploy can be repeated"
   call deploy 'r["outcome"] == "ok" and h["changes"] and "make activate NODE=node ENV=mainnet" in h["next"]' CONFIRM="$code" "$mainnet"
   step "the previewed change runs and names the next command"
+
+  call activate 'r["outcome"] != "ok"' ARGS="-e sv_cluster=mainnet --start-at-task='Switch to the staked identity'"
+  expect "no way around the confirmation" "$(identity)" "$unstaked"
 
   on touch /tmp/behind
   call activate 'r["outcome"] == "ok" and "not caught up" in h["messages"][0]' DRYRUN=1 "$mainnet"
@@ -437,6 +448,10 @@ PY
   on rm /tmp/behind
   call activate 'r["outcome"] == "ok"' CONFIRM="$code" WAIT=0 "$mainnet"
   expect "the same code works on the next attempt" "$(identity)" "$staked"
+
+  call deploy 'r["outcome"] == "ok" and "not on this host yet" in str(h["messages"])' DRYRUN=1 ARGS="-e sv_cluster=mainnet -e stub=2"
+  call deploy 'any("8898" in c.get("diff", "") for c in h["changes"])' DRYRUN=1 ARGS="-e sv_cluster=mainnet -e sv_rpc_port=8898"
+  step "a preview shows the change"
 
   call restart 'r["outcome"] == "ok"' DRYRUN=1 "$mainnet"
   code=$(field confirm)

@@ -8,8 +8,13 @@
     path: "{{ sv_sidecar_binary }}"
   register: sv_sidecar
 
+- name: Tell what the preview leaves out
+  ansible.builtin.debug:
+    msg: "The deploy compiles {{ sv_plan.sidecar.source.git }} at {{ sv_plan.sidecar.source.commit[:12] }}, which takes minutes."
+  when: not sv_sidecar.stat.exists and ansible_check_mode
+
 - name: "Build the sidecar of {{ sv_plan.builder }}"
-  when: not sv_sidecar.stat.exists
+  when: not sv_sidecar.stat.exists and not ansible_check_mode
   vars:
     sv_build_dir: "/home/{{ sv_user }}/.cache/sv-manager/{{ sv_plan.builder }}"
   block:

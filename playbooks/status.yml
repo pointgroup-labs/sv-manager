@@ -3,9 +3,16 @@
   hosts: all
   become: true
   gather_facts: false
-  roles:
-    - plan
   tasks:
+    # Before the role, whose own variables also start with sv_.
+    - name: Refuse unknown settings
+      pointgroup.sv_manager.names:
+
+    - name: Resolve the settings
+      ansible.builtin.include_role:
+        name: plan
+        public: true
+
     - name: Read the state
       pointgroup.sv_manager.status:
         root: "{{ sv_root }}"

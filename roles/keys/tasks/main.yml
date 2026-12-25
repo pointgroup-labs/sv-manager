@@ -67,4 +67,4 @@
   no_log: true
 
 - name: Read the public keys
-  ansible.builtin.import_tasks: read.yml
+  ansible.builtin.include_tasks: pubkeys.yml

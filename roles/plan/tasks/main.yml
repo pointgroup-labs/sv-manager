@@ -1,4 +1,12 @@
 ---
+# Ansible 2.18 prints a value that it cannot parse.
+- name: Read the names in sv_environment
+  ansible.builtin.set_fact:
+    sv_environment_names:
+      names: "{{ sv_environment.keys() | list }}"
+      not_text: "{{ sv_environment | dict2items | rejectattr('value', 'string') | rejectattr('value', 'integer') | map(attribute='key') | list }}"
+  no_log: true
+
 - name: Resolve the configuration
   pointgroup.sv_manager.plan:
     client_paths: "{{ sv_client_paths }}"
@@ -18,9 +26,7 @@
       tpu: "{{ sv_tpu }}"
       flags: "{{ sv_flags }}"
       xdp: "{{ sv_xdp }}"
-      environment:
-        names: "{{ sv_environment.keys() | list }}"
-        not_text: "{{ sv_environment | dict2items | rejectattr('value', 'string') | rejectattr('value', 'integer') | map(attribute='key') | list }}"
+      environment: "{{ sv_environment_names }}"
       params:
         vote_account: "{{ sv_vote_account }}"
         identity_link: "{{ sv_identity_link }}"

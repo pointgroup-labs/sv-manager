@@ -2,6 +2,7 @@
 """Switch a running validator to its staked identity, if nobody else votes with it."""
 
 import json
+import os
 import time
 
 DOCUMENTATION = r"""
@@ -132,10 +133,12 @@ def main():
                 f"{error.strip() or output.strip()}"
             )
 
-    link_changed = False
-    if not module.check_mode:
-        boot = "staked_keypair" if node["resume_staked"] else "unstaked_keypair"
-        link_changed = point_link(node["identity_link"], node[boot])
+    link = node["identity_link"]
+    boot = node["staked_keypair" if node["resume_staked"] else "unstaked_keypair"]
+    if module.check_mode:
+        link_changed = not (os.path.islink(link) and os.readlink(link) == boot)
+    else:
+        link_changed = point_link(link, boot)
     module.exit_json(changed=not already_active or link_changed, identity=node["staked_pubkey"])
 
 

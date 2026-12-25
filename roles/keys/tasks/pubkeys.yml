@@ -1,0 +1,10 @@
+---
+- name: Read the public keys
+  pointgroup.sv_manager.pubkeys:
+    keypairs: ["{{ sv_staked_identity }}", "{{ sv_unstaked_identity }}"]
+  register: sv_pubkeys
+
+- name: Keep the public keys
+  ansible.builtin.set_fact:
+    sv_staked_pubkey: "{{ sv_pubkeys.pubkeys[0] | default('', true) }}"
+    sv_unstaked_pubkey: "{{ sv_pubkeys.pubkeys[1] | default('', true) }}"

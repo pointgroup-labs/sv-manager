@@ -97,6 +97,37 @@
       ansible.builtin.include_role:
         name: preflight
 
+    - name: Read the public key of the identity on this machine
+      pointgroup.sv_manager.pubkeys:
+        keypairs: ["{{ sv_local_keys_dir }}/identity.json"]
+      delegate_to: localhost
+      become: false
+      register: sv_local_key
+
+    - name: Require the same key to vote
+      ansible.builtin.assert:
+        that: sv_legacy.authorized_voters | difference([sv_local_pubkey]) | length == 0 or '--authorized-voter' in sv_flags
+        fail_msg: >-
+          {{ sv_legacy.unit }} signs votes with the key {{ sv_legacy.authorized_voters | join(', ') }}, but keys/{{ inventory_hostname }}/identity.json
+          is {{ sv_local_pubkey }}. Use the right file, or put the voter's keypair on the host and set --authorized-voter in sv_flags.
+        quiet: true
+      vars:
+        sv_refusal: other_identity
+        sv_local_pubkey: "{{ sv_local_key.pubkeys[0] }}"
+
+    - name: Describe the migration
+      ansible.builtin.debug:
+        msg: |
+          The migration would:
+          - install {{ sv_plan.client }} {{ sv_plan.version }} with the builder {{ sv_plan.builder }} next to {{ sv_legacy.unit }}
+          - {{ 'set the firewall to only SSH and the ports ' ~ sv_port_range if sv_firewall | default(true) | bool else 'leave the firewall alone' }}
+          {% if sv_plan.chrony is not none %}
+          - replace /etc/chrony/chrony.conf with the settings of {{ sv_plan.builder }}
+          {% endif %}
+          - wait for a good moment, stop and block {{ [sv_legacy.unit, sv_legacy.sidecar] | select | join(' and ') }}
+          - start sv-validator as {{ 'the voting identity' if sv_legacy.identity == sv_local_key.pubkeys[0] else 'an unstaked identity' }}
+      when: ansible_check_mode
+
     - name: Stop the preview here
       ansible.builtin.meta: end_host
       when: ansible_check_mode
@@ -123,15 +154,6 @@
         name: "{{ item }}"
         public: true
       loop: [host, release, keys, bundle]
-
-    - name: Require the same key to vote
-      ansible.builtin.assert:
-        that: sv_legacy.authorized_voters | difference([sv_staked_pubkey]) | length == 0 or '--authorized-voter' in sv_flags
-        fail_msg: >-
-          {{ sv_legacy.unit }} signs votes with the key {{ sv_legacy.authorized_voters | join(', ') }}, but keys/{{ inventory_hostname }}/identity.json
-          is {{ sv_staked_pubkey }}. Use the right file, or put the voter's keypair on the host and set --authorized-voter in sv_flags.
-        quiet: true
-      vars: {sv_refusal: other_identity}
 
     - name: Keep what the validator runs as
       ansible.builtin.file:

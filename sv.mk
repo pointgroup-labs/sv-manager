@@ -5,7 +5,7 @@ SV_COLLECTIONS ?= .collections
 SV_EXAMPLE = https://github.com/pointgroup-labs/sv-manager/blob/v2/inventory/example/$(ENV).yml
 
 # OUTPUT=json: one object on stdout, progress on stderr. WAIT=0: one attempt instead of hours.
-sv_json = $(if $(OUTPUT),$(if $(filter json,$(OUTPUT)),yes,$(error OUTPUT can only be json)))
+sv_json = $(if $(OUTPUT),$(if $(filter json,$(OUTPUT)),yes,$(error OUTPUT can only be json)))$(if $(and $(OUTPUT),$(filter -v%,$(ARGS))),$(error -v does not work with OUTPUT=json))
 sv_no_wait = -e sv_restart_wait_minutes=0 -e sv_catch_up_minutes=0 -e sv_wait_healthy=false
 
 sv_play = $(if $(sv_json),@)$(if $(wildcard $(INVENTORY)),,$(error $(INVENTORY) not found. Start from $(SV_EXAMPLE))) \

@@ -5,6 +5,9 @@
   gather_facts: false
   any_errors_fatal: true
   tasks:
+    - name: Refuse unknown settings
+      pointgroup.sv_manager.names:
+
     - name: Require NODE when there is a choice
       ansible.builtin.assert:
         that: ansible_limit is defined or groups['all'] | length == 1
@@ -23,6 +26,10 @@
     - name: Tie the confirmation to what will happen
       when: ansible_check_mode or sv_confirm is defined
       block:
+        - name: Read facts that settings may use
+          ansible.builtin.setup:
+          become: true
+
         - name: Resolve the settings
           ansible.builtin.include_role:
             name: plan

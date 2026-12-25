@@ -23,6 +23,11 @@
   vars:
     sv_environment_file: "{{ lookup('ansible.builtin.template', 'environment.j2') }}"
 
+# A preview compares with the staged files, which gives a readable diff.
+- name: Choose what to write to
+  ansible.builtin.set_fact:
+    sv_bundle_dir: "{{ 'staged' if ansible_check_mode else 'bundles/' ~ sv_bundle_id }}"
+
 - name: Create the bundle
   ansible.builtin.file:
     path: "{{ sv_root }}/bundles/{{ sv_bundle_id }}"
@@ -33,7 +38,7 @@
 - name: Write the launch files
   ansible.builtin.copy:
     content: "{{ item.value }}"
-    dest: "{{ sv_root }}/bundles/{{ sv_bundle_id }}/{{ item.key }}"
+    dest: "{{ sv_root }}/{{ sv_bundle_dir }}/{{ item.key }}"
     group: "{{ sv_user }}"
     mode: "{{ '0750' if item.value.startswith('#!') else '0640' }}"
   loop: "{{ sv_files | dict2items }}"
@@ -43,7 +48,7 @@
 - name: Write the environment
   ansible.builtin.template:
     src: environment.j2
-    dest: "{{ sv_root }}/bundles/{{ sv_bundle_id }}/environment"
+    dest: "{{ sv_root }}/{{ sv_bundle_dir }}/environment"
     group: "{{ sv_user }}"
     mode: "0640"
   no_log: true

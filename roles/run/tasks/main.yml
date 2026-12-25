@@ -50,6 +50,15 @@
   delay: 15
   when: not ansible_check_mode
 
+# Without retries Ansible does not look at `until`.
+- name: Require that the moment was not missed
+  ansible.builtin.assert:
+    that: sv_restarted.restarted
+    fail_msg: "Nothing changed: {{ sv_restarted.reason }}. Try again later."
+    quiet: true
+  when: not ansible_check_mode
+  vars: {sv_refusal: wait}
+
 - name: See the validator come back
   ansible.builtin.include_tasks: watch.yml
   vars:

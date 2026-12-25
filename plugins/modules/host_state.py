@@ -2,6 +2,7 @@
 """Read what sv-manager has set up on a host and which validator runs there."""
 
 import os
+import pathlib
 
 DOCUMENTATION = r"""
 module: host_state
@@ -28,13 +29,19 @@ def main():
         supports_check_mode=True,
     )
     keypair = module.params["keypair"]
+
+    def read(link):
+        # `make restart` renews the time of `current`, so one confirmation cannot restart twice.
+        return [os.readlink(link), os.lstat(link).st_mtime_ns] if os.path.islink(link) else None
+
     module.exit_json(
         changed=False,
         state={
-            "links": [os.readlink(link) if os.path.islink(link) else None for link in module.params["links"]],
+            "machine": pathlib.Path("/etc/machine-id").read_text().strip(),
+            "links": [read(link) for link in module.params["links"]],
             "identity": pubkey(keypair) if os.path.isfile(keypair) else None,
-            # A restart gives a new pid, so one confirmation cannot restart twice.
-            "running": sorted([process["pid"], process["unit"]] for process in processes()),
+            # Without the pid, which changes all the time while a validator keeps crashing.
+            "running": sorted(process["unit"] or "" for process in processes()),
         },
     )
 
