@@ -14,7 +14,7 @@ sv_play = $(if $(sv_json),@)$(if $(wildcard $(INVENTORY)),,$(error $(INVENTORY) 
 	$(if $(NODE),--limit $(NODE)) $(if $(DRYRUN),--check --diff) \
 	$(if $(CONFIRM),-e sv_confirm=$(CONFIRM)) $(if $(filter 0,$(WAIT)),$(sv_no_wait)) $(ARGS) pointgroup.sv_manager.$(1)
 
-.PHONY: deploy activate restart hotswap status migrate migrate-back builder-stop help
+.PHONY: deploy activate restart hotswap status doctor migrate migrate-back builder-stop help
 
 deploy: ## Install or stage a change; starts only a new validator, unstaked
 	$(call sv_play,deploy)
@@ -30,6 +30,9 @@ hotswap: ## Move voting to NODE from the host that votes now, within seconds
 
 status: ## Show service, identity, sync, votes and TPU
 	$(call sv_play,status)
+
+doctor: ## Find what costs a validator its rewards, or soon will; changes nothing
+	$(call sv_play,doctor)
 
 migrate: ## Take over a validator that another tool installed; first with DRYRUN=1
 	$(call sv_play,migrate)

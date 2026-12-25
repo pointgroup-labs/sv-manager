@@ -29,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [lifecycle, activate, restart, port, migrate, settings, sidecar, host, agent, hotswap, failover, patches]
+        scenario: [lifecycle, activate, restart, port, migrate, settings, sidecar, host, agent, doctor, hotswap, failover, patches]
         host: [{ansible: "2.18.*", ubuntu: "2204"}, {ansible: "2.22.*", ubuntu: "2404"}]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

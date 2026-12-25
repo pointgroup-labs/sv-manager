@@ -48,7 +48,7 @@ Keep `keys/` unreadable for the agent if you can. sv-manager reads the directory
 | `messages`, `next` | What a person would read, and the next step |
 | `reason`, `message`, `task` | Why a host stopped, and where |
 | `retry_after_seconds` | When to repeat a command that is `waiting` |
-| `report` | `make status`: the state. `make migrate`: `differences`, `notes` and the `inventory` lines that keep them |
+| `report` | `make status`: the state. `make doctor`: the state and `checks`, each with a `level` (`ok`, `warning`, `problem`, `unknown`) and a `message`. `make migrate`: `differences`, `notes` and the `inventory` lines that keep them |
 
 New fields may appear; `schema` changes when a field is renamed or removed. `make` exits with 0 only if every host
 is `ok`. `not_run` means that nothing ran on the host. Do not add `-v` to `ARGS`: its output would
@@ -68,6 +68,7 @@ break the JSON.
 | `restart_first` | The validator still runs with older settings |
 | `other_identity` | The key in `keys/` is not the one in use |
 | `differences` | A migration would lose settings |
+| `unhealthy` | `make doctor` found a problem, or could not make a check |
 | `wait` | Not a good moment yet |
 | `nobody_votes` | `make hotswap` found no host to take the identity from; `make activate` may be right |
 | `not_safe` | Another node may vote with this identity, or that cannot be ruled out |

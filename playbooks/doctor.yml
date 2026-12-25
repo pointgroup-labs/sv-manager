@@ -1,0 +1,45 @@
+---
+- name: Look for what costs a validator its rewards, or soon will
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    # Before the role, whose own variables also start with sv_.
+    - name: Refuse unknown settings
+      pointgroup.sv_manager.names:
+
+    - name: Resolve the settings
+      ansible.builtin.include_role:
+        name: plan
+        public: true
+
+    - name: Read the state
+      pointgroup.sv_manager.status:
+        root: "{{ sv_root }}"
+        identity_link: "{{ sv_identity_link }}"
+        vote_account: "{{ sv_vote_account }}"
+        local_rpc: "http://127.0.0.1:{{ sv_rpc_port }}"
+        cluster_rpc: "{{ sv_cluster_rpc }}"
+      register: sv_status
+
+    - name: Check the node
+      pointgroup.sv_manager.doctor:
+        status: "{{ sv_status.report }}"
+        staked_identity: "{{ sv_staked_identity }}"
+        vote_account: "{{ sv_vote_account }}"
+        local_rpc: "http://127.0.0.1:{{ sv_rpc_port }}"
+        cluster_rpc: "{{ sv_cluster_rpc }}"
+        paths: ["/", "{{ sv_root }}", "{{ sv_ledger_dir }}", "{{ sv_accounts_dir }}", "{{ sv_snapshots_dir }}", "{{ sv_log_dir }}"]
+      register: sv_doctor
+
+    - name: Show it
+      ansible.builtin.debug:
+        msg: "{{ sv_doctor.lines }}"
+
+    # A check that could not be made fails too, or a broken RPC would look like a healthy node.
+    - name: Report the result
+      ansible.builtin.assert:
+        that: sv_doctor.bad | length == 0
+        fail_msg: "{{ sv_doctor.bad | join('\n') }}"
+        quiet: true
+      vars: {sv_refusal: unhealthy}

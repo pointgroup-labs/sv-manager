@@ -65,6 +65,7 @@ Already running a validator? [Take it over](docs/migrating.md) with `make migrat
 | `make restart` | Waits for a gap between leader slots, applies what is staged and checks that the validator is back |
 | `make hotswap` | Moves voting to this host from the one that votes now, within seconds |
 | `make status` | Shows service, identity, sync, votes and TPU |
+| `make doctor` | Finds what costs the validator its rewards, or soon will: an empty vote account, a missing BLS key, skipped blocks, an old version, a full or worn disk, a wrong clock |
 | `make migrate` | Takes over a validator that another tool installed |
 | `make migrate-back` | Returns to the service that ran before |
 | `make builder-stop` | Stops the block builder's sidecar, keeps the validator |

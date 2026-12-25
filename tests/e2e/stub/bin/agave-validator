@@ -82,6 +82,7 @@ class Rpc(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         method = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["method"]
+        poor = pathlib.Path("/tmp/poor").exists()
         slot = int(time.time() * 3)
         identity = running.read_text()
         elsewhere = pathlib.Path("/tmp/votes-elsewhere").exists()
@@ -90,12 +91,18 @@ class Rpc(http.server.BaseHTTPRequestHandler):
                    "lastVote": slot - 2 if voting else 7, "activatedStake": 100}
         leader = pathlib.Path("/tmp/leader-slots")
         me = {"pubkey": identity, "gossip": "10.0.0.1:8001", "tpuQuic": "10.0.0.1:8009",
-              "tpuForwardsQuic": "10.0.0.1:8010"}
+              "tpuForwardsQuic": "10.0.0.1:8010", "version": "4.5.1", "clientId": "JitoLabs"}
+        vote = {"nodePubkey": staked, "authorizedVoters": [{"epoch": 1, "authorizedVoter": staked}],
+                "blsPubkeyCompressed": "bls", "pendingDelegatorRewards": "0"}
         result = {"getHealth": "ok", "getSlot": slot, "getGenesisHash": "G",
                   "getIdentity": {"identity": identity}, "getClusterNodes": [me],
-                  "getEpochInfo": {"absoluteSlot": 432010, "slotIndex": 10, "slotsInEpoch": 432000},
+                  "getEpochInfo": {"epoch": 1, "absoluteSlot": 432010, "slotIndex": 10, "slotsInEpoch": 432000},
                   "getLeaderSchedule": {staked: json.loads(leader.read_text()) if leader.exists() else []},
                   "getRecentPerformanceSamples": [{"samplePeriodSecs": 60, "numSlots": 240}],
+                  "getAccountInfo": {"value": {"lamports": 5 * 10**8 if poor else 10**10, "space": 3762,
+                                               "data": {"parsed": {"info": vote}}}},
+                  "getMinimumBalanceForRentExemption": 10**7, "getBalance": {"value": 10**10},
+                  "getBlockProduction": {"value": {"byIdentity": {staked: [40, 40]}}},
                   "getVoteAccounts": {"current": [account], "delinquent": []}}[method]
         answer = {"result": result}
         if method == "getHealth" and pathlib.Path("/tmp/behind").exists():

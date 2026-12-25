@@ -1,5 +1,5 @@
 #!/bin/bash
-# One scenario against a systemd container with a stub validator: lifecycle, activate, restart, port, migrate, settings, sidecar, host, agent, hotswap, failover or patches.
+# One scenario against a systemd container with a stub validator: lifecycle, activate, restart, port, migrate, settings, sidecar, host, agent, doctor, hotswap, failover or patches.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 scenario=$1
@@ -466,6 +466,40 @@ PY
 
   call status 'h["report"]["staked"] and h["report"]["service"] == "active" and not h["report"]["restart_needed"]' "$mainnet"
   step "status is data"
+}
+
+doctor() {
+  # The clock, the disks and the CPU are those of the machine that runs the test, so the command may refuse.
+  judged() { # <check>=<level> ...
+    make -s doctor INVENTORY="$work/inventory/testnet.yml" OUTPUT=json > "$work/json" 2> "$work/out" || true
+    python3 - "$work/json" "$@" <<'PY' || { cat "$work/json" >> "$work/out"; fail "doctor: $*"; }
+import json, sys
+host = json.load(open(sys.argv[1]))["hosts"]["node"]
+found = {check["check"]: check["level"] for check in host["report"]["checks"]}
+bad = {"problem", "unknown"} & set(found.values())
+assert (host.get("reason") == "unhealthy") == bool(bad), host
+wrong = [pair for pair in sys.argv[2:] if found[pair.split("=")[0]] != pair.split("=")[1]]
+sys.exit(f"{wrong}, found {found}" if wrong else 0)
+PY
+  }
+  sv deploy || fail deploy
+  judged service=ok sync=ok votes=problem keys=ok admission=ok
+  grep -q 'make activate' "$work/json" || fail "doctor names the next step"
+  step "nobody votes yet"
+  sv activate || fail activate
+  sv deploy "-e stub=2" && sv restart "-e stub=2" || fail "restart with a new version"
+  on touch /tmp/votes-elsewhere  # the cluster's RPC does not see the vote of the stub
+  judged service=ok sync=ok votes=ok keys=ok admission=ok blocks=ok version=ok
+  step "a node is healthy after a planned restart"
+  on touch /tmp/poor
+  on systemctl kill -s KILL sv-validator; sleep 3
+  judged service=warning admission=problem
+  grep -q 'Send it 0.31 SOL' "$work/json" || fail "doctor names the missing sum"
+  step "a crash and an empty vote account are found"
+  on systemctl disable sv-validator
+  on systemctl stop cluster-rpc
+  judged service=problem votes=unknown admission=unknown
+  step "a check that cannot be made is no success"
 }
 
 ledger=/mnt/solana/ledger

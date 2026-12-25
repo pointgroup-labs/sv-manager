@@ -129,6 +129,15 @@ another TPU address restores the validator's own through `ExecStopPost`, which s
 after a crash as well. `make builder-stop` stops the sidecar; the validator then builds blocks
 with its own scheduler.
 
+## Health checks
+
+`make doctor` judges the report of `make status` together with the host and the vote account, and changes nothing.
+A check that cannot be made counts as a failure, or an unreachable RPC would look like a healthy node.
+
+Votes cost no transaction fees any more. Instead, each epoch starts by burning 0.8 SOL from every vote account.
+One that cannot pay, or has no BLS key, is left out of the epoch after it. So `doctor` counts how many epochs the
+balance lasts, without counting on income.
+
 ## Disks
 
 sv-manager formats only the devices listed in `sv_disks`, and never one that holds a file
@@ -144,9 +153,9 @@ system, a partition table or a mount.
 
 ## Tests
 
-- Unit tests cover the resolver, the decisions of activation, restart, migration and status, and
+- Unit tests cover the resolver, the decisions of activation, restart, migration, status and doctor, and
   that the documents name only commands, variables and reasons that exist.
-- Twelve scenarios run against a stub validator in systemd containers of their own. A repeated
+- Thirteen scenarios run against a stub validator in systemd containers of their own. A repeated
   deploy must change nothing.
 - On an x86-64 runner, the real client binary must accept the rendered flags.
 - Before a release, a testnet server must go from clean Ubuntu to a caught-up node.
