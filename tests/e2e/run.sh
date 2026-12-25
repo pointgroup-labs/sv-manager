@@ -506,11 +506,11 @@ PY
 metrics() {
   mkdir "$work/prometheus"
   echo 'global: {}' > "$work/prometheus/prometheus.yml"
-  # The password is `secret-token`.
+  local login=sv:secret-token  # made up, web.yml has its hash
   echo 'basic_auth_users: {sv: "$2y$05$bN7SKQBR8qrOBE0I72GSluUsdutn1luP8AWUS5Ufju1bk6OyW63Gy"}' > "$work/prometheus/web.yml"
   docker run -d --name "$name-b" --network "container:$name" -v "$work/prometheus:/etc/prometheus:ro" prom/prometheus:v3.17.0 \
     --config.file=/etc/prometheus/prometheus.yml --web.config.file=/etc/prometheus/web.yml --web.enable-remote-write-receiver >/dev/null
-  query() { on curl -s -u sv:secret-token --data-urlencode "query=$1" http://127.0.0.1:9090/api/v1/query |
+  query() { on curl -s -u "$login" --data-urlencode "query=$1" http://127.0.0.1:9090/api/v1/query |
     python3 -c 'import json, sys; print(" ".join(r["value"][1] for r in json.load(sys.stdin)["data"]["result"]))'; }
   to() { echo "{\"sv_metrics_url\": \"$1/api/v1/write\", \"sv_metrics_user\": \"sv\", \"sv_metrics_token\": \"$2\"}" > "$work/metrics.json"; }
   local with="-e @$work/metrics.json"
@@ -549,7 +549,7 @@ metrics() {
   expect "the health of the disks is read" "$(query 'node_textfile_scrape_error')" 0
   query 'count({validator="node"})' > "$work/series"
   step "$(cat "$work/series") series per host"
-  on curl -s -u sv:secret-token -G --data-urlencode 'match[]={validator="node"}' http://127.0.0.1:9090/api/v1/label/__name__/values > "$work/names"
+  on curl -s -u "$login" -G --data-urlencode 'match[]={validator="node"}' http://127.0.0.1:9090/api/v1/label/__name__/values > "$work/names"
   # A container has no NVMe disk, and this validator produced no block.
   python3 - "$work/names" monitoring/*.* <<'PY' || fail "the dashboard or an alert uses a metric that never arrives"
 import json, re, sys
