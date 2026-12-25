@@ -35,7 +35,11 @@ A client file holds `options`, `clusters`, `flags` and `forbidden_flags` in the 
 | `abstract` | `true` for a file that only others extend |
 | `tpu_modes` | For each value of `sv_tpu.mode`, the settings it `needs` and its `flags` |
 | `xdp`, `xdp_over_bonds` | Flags for XDP `enabled` and `disabled`, and whether it works on a bonded interface |
+| `warm_start` | How to start faster after a clean exit: the `marker` file that the client leaves in a saved state, and the `flags` that skip looking for a snapshot |
 | `identify` | How `make migrate` recognises it: the `id` after `client:` in the output of `--version`, and for a fork with the same id a `marker`, a text that only its binary contains |
+
+Templates in a builder's directory should use only `sv_plan` and the `sv_` settings. The confirmation code does not
+cover other variables, so a change to them after the preview would go unnoticed.
 
 `make deploy DRYRUN=1` reports mistakes in these files, such as an unknown key or name. Add a case
 to `tests/unit/test_resolver.py` when you contribute one.

@@ -59,6 +59,17 @@ A validator without a leader schedule to respect (unstaked, stopped or crash-loo
 once. The module refuses when a restart would change who votes: a running unstaked validator that
 would boot staked, or a stopped staked one whose vote account is still moving.
 
+## Fast start
+
+A validator that exits through its own `exit` command saves its state, and the next start reads that instead of
+unpacking a snapshot. `make restart` uses this command, and so does the unit's `ExecStop`, which covers
+`systemctl stop` and a reboot. When `start.sh` finds a state saved in the last five minutes, it also skips the
+search for peers with a snapshot. Each saved state gets one such try, so a node that crashes on it goes
+back to the usual start, which may download a snapshot.
+
+A client still rebuilds its accounts index, which takes a minute or more. An older release line often cannot read the
+state of a newer one; `make restart` warns about that before it stops anything.
+
 ## Migration
 
 `make migrate` hands the validator over from another systemd unit. The source is blocked with a
@@ -99,6 +110,7 @@ system, a partition table or a mount.
 
 - `ENV` defaults to testnet. Changing mainnet needs the code that `DRYRUN=1` ends with.
 - SSH host keys are checked.
+- Every `sv_` name in the inventory must be one that sv-manager knows.
 - Secrets never appear on a command line.
 - RPC and metrics listen on localhost.
 

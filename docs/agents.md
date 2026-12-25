@@ -15,8 +15,8 @@ choose one of these:
 - Make your agent ask before it runs a command with `CONFIRM=`. Most agents have such a permission setting.
 - Give the agent only the preview, and run the confirmed command yourself.
 
-Keep `keys/` unreadable for the agent if you can. sv-manager needs the directory only for `make deploy` and
-`make migrate`, and never prints a key.
+Keep `keys/` unreadable for the agent if you can. sv-manager reads the directory only for `make deploy`,
+`make migrate` and their previews, and never prints a key.
 
 ## Output
 
@@ -51,7 +51,8 @@ Keep `keys/` unreadable for the agent if you can. sv-manager needs the directory
 | `report` | `make status`: the state. `make migrate`: `differences`, `notes` and the `inventory` lines that keep them |
 
 New fields may appear; `schema` changes when a field is renamed or removed. `make` exits with 0 only if every host
-is `ok`.
+is `ok`. `not_run` means that nothing ran on the host. Do not add `-v` to `ARGS`: its output would
+break the JSON.
 
 ## Reasons
 
@@ -73,6 +74,9 @@ is `ok`.
 ## Confirmation codes
 
 `DRYRUN=1` ends with a code for this command, these hosts, their settings, this version of sv-manager and the
-state of the servers: what is installed, which identity boots and which validator process runs. `CONFIRM=<code>`
-runs only if all of that is still the same, so a code works for one change and cannot repeat it. Mainnet requires
-a code; on testnet it is optional.
+state of the servers: which machine it is, what is installed, which identity boots and which validator service runs.
+`CONFIRM=<code>` runs only if all of that is still the same, so a code works for one change and cannot repeat it.
+Mainnet requires a code; on testnet it is optional.
+
+With `NODE=all` one code covers all hosts. If some of them have changed and others are `waiting`, preview again for
+the rest.
