@@ -2,7 +2,7 @@ import os
 
 import pytest
 
-from activate import check_nobody_votes
+from activate import check_nobody_votes, takeover_ends_in
 from solana import Refused, RpcError, point_link
 
 FINALIZED = [{"commitment": "finalized"}]
@@ -98,3 +98,12 @@ def test_link_is_replaced_once(tmp_path):
     assert point_link(str(link), "/staked.json") is True
     assert os.readlink(link) == "/staked.json"
     assert point_link(str(link), "/staked.json") is False
+
+
+@pytest.mark.parametrize(
+    ("content", "seconds"), [("1000.0", 60), ("940.0", 0), ("1031.0", 0), ("", 0), (None, 0)]
+)
+def test_after_a_hotswap_the_other_host_may_still_start(tmp_path, content, seconds):
+    if content is not None:
+        (tmp_path / ".sv-manager-hotswap").write_text(content)
+    assert takeover_ends_in(tmp_path, 1030.0) == seconds

@@ -70,13 +70,34 @@ def test_firedancer_goes_on_with_the_votes_it_has(running, tmp_path, files, used
     module = Module(**switched_to(keypair))
     assert Firedancer(module, running).start_voting(keypair) == ""
     history = ["--vote-history-file", f"{tmp_path}/vote_history-{pubkey(keypair)}{used}"] if used else []
-    assert module.commands[0] == ["set-identity", *history, keypair]
+    assert module.commands[0] == ["set-identity", "--config", running["argv"][-1], *history, keypair]
 
 
 def test_firedancer_that_keeps_its_identity_is_a_problem(running, tmp_path):
     answers = switched_to(str(tmp_path / "unstaked.json"))
     problem = Firedancer(Module(**answers), running).start_voting(str(tmp_path / "staked.json"))
     assert "kept its identity" in problem
+
+
+def test_firedancer_leaves_its_last_votes_in_the_backup(running, tmp_path):
+    module = Module(**switched_to(str(tmp_path / "unstaked.json")))
+    validator = Firedancer(module, running)
+    assert validator.stop_voting("S") == ""
+    assert module.commands[0][-1] == str(tmp_path / "unstaked.json") and len(module.commands[0]) == 4
+    assert validator.final_history("S") == f"{tmp_path}/vote_history-S.bin.bak"
+
+
+def test_firedancer_never_goes_on_without_votes(running, tmp_path):
+    """It would take a missing file for a key that never voted."""
+    keypair = str(tmp_path / "staked.json")
+    module = Module(**switched_to(keypair))
+    path = tmp_path / f"vote_history-{pubkey(keypair)}.bin"
+    path.write_text("")
+    assert "is missing" in Firedancer(module, running).go_on(keypair)
+    assert module.commands == []
+    path.write_text("votes")
+    assert Firedancer(module, running).go_on(keypair) == ""
+    assert module.commands[0][3:5] == ["--vote-history-file", str(path)]
 
 
 def test_an_error_of_firedancer_is_one_line(running):

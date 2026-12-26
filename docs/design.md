@@ -146,6 +146,22 @@ which keys comes from the running processes; the inventory only names the candid
 
 [Keep a second server ready](failover.md) describes the use.
 
+The new host is made ready first: a process with all checks behind it waits at a named pipe for the vote history. After the
+old host has stopped, one message over the open connection is all that is left. If nothing whole arrives within a minute
+of the start, the process gives up, so a message that comes later has no effect. For 90 seconds
+after the old host has stopped, `make activate` refuses there, because the new host may still go on. A process that
+hangs for longer is beyond any deadline, so after an unknown outcome the message says to stop the new validator first.
+
+Between clients of two families:
+
+- Both write the same format. Agave records its votes. Firedancer records one slot, the end of the last leader window
+  that it may have voted in, and Agave ignores everything up to there.
+- `set-identity` of Firedancer answers after every part has switched, and leaves the final history in
+  `vote_history-<identity>.bin.bak`. With a history it votes from the next leader window on; without one it takes the
+  identity for one that never voted, so `make hotswap` never calls it that way.
+- Checked with the code of Agave 4.5.2 and Firedancer 26.11.5: each reads the other's file, a damaged file is refused, and
+  Agave casts no vote up to the recorded slot. Not checked: two real servers.
+
 ## Builders with a sidecar
 
 One unit, `sv-builder.service`, runs any sidecar from the bundle. A builder that advertises
@@ -189,7 +205,7 @@ system, a partition table or a mount.
 
 - Unit tests cover the resolver, the decisions of activation, restart, migration, status and doctor, and
   that the documents name only commands, variables and reasons that exist.
-- Sixteen scenarios run against a stub validator in systemd containers of their own. A repeated
+- Seventeen scenarios run against a stub validator in systemd containers of their own. A repeated
   deploy must change nothing.
 - On an x86-64 runner, the real client binary must accept the rendered flags.
 - Firedancer is compiled there and must accept the rendered files. It does not run, as that takes a real server.
@@ -198,4 +214,4 @@ system, a partition table or a mount.
 ## Scope
 
 Stage 1: the clients `jito`, `allnodes-jito`, `allnodes-harmonic` and `firedancer`, and the builders
-`native`, `jito`, `gravity` and `harmonic`. Next: `make hotswap` for Firedancer, BAM, Rakurai.
+`native`, `jito`, `gravity` and `harmonic`. Next: BAM, Rakurai.

@@ -141,7 +141,8 @@ class CallbackModule(CallbackBase):
             self.report.failed(result._host.get_name(), task.name, result._result, reason)
 
     def v2_runner_on_unreachable(self, result):
-        self.report.unreachable(result._host.get_name(), result._result)
+        if not result._task.ignore_unreachable:
+            self.report.unreachable(result._host.get_name(), result._result)
 
     def v2_playbook_on_stats(self, stats):
         print(json.dumps(self.report.summary(), indent=2, default=str), file=self._stdout, flush=True)

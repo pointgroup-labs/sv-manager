@@ -20,7 +20,6 @@ author: Point Group Labs (@pointgroup-labs)
 
 try:
     from ansible.module_utils.basic import AnsibleModule
-    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.foreign import pubkey
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.identity import Unknown, validator_of
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.solana import point_link
 except ImportError:  # ansible-doc and linters read the file outside of Ansible
@@ -32,7 +31,7 @@ def main():
     identity, validator = module.params["identity"], validator_of(module)
     if validator.process is None:
         module.fail_json(msg="Nothing changed: the validator does not run.")
-    lock = open(f"{validator.ledger}/.sv-manager-hotswap", "w")  # noqa: SIM115, held until the module ends
+    lock = open(f"{validator.ledger}/.sv-manager-hotswap", "a")  # noqa: SIM115, held until the module ends
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)  # two at once would give the identity to two hosts
         if validator.identity() != identity:
@@ -45,21 +44,22 @@ def main():
 
     signal.signal(signal.SIGHUP, signal.SIG_IGN)  # finish even if the SSH connection drops
     stopped_at = time.time()
+    lock.truncate(0)
+    lock.write(str(stopped_at))  # `activate` waits until the other host has surely given up
+    lock.flush()
     try:
         point_link(validator.link, validator.unstaked)  # first, so that a crash cannot vote again
         os.utime(validator.link, follow_symlinks=False)  # part of the confirmation code
-        log_size = validator.log_size()
-        problem = validator.switch(validator.unstaked)
-        if not problem and not validator.wait_until_silent(identity, pubkey(validator.unstaked), log_size):
-            problem = f"{validator.log} does not confirm that voting has stopped"
+        problem = validator.stop_voting(identity)
         if not problem:
-            with open(history, "rb") as file:
+            with open(validator.final_history(identity), "rb") as file:
                 votes = base64.b64encode(file.read()).decode()
     except (OSError, Unknown) as error:
         problem = str(error)
     if problem:
+        lock.truncate(0)  # nobody got the votes
         try:
-            failure = validator.switch(validator.staked)
+            failure = validator.go_on(validator.staked)
         except Unknown as error:
             failure = str(error)
         state = (

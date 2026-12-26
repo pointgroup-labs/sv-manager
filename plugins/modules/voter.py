@@ -11,6 +11,7 @@ options:
   identity_link: {description: Symlink the validator boots from., type: path, required: true}
   leader: {description: Identity whose leader slots have to be far away., type: str, default: ""}
   idle_slots: {description: Slots without a leader slot that a switch needs., type: int, default: 300}
+  cluster_rpc: {description: RPC of the cluster., type: str, required: true}
 author: Point Group Labs (@pointgroup-labs)
 """
 
@@ -37,6 +38,7 @@ def main():
             "identity_link": {"type": "path", "required": True},
             "leader": {"type": "str", "default": ""},
             "idle_slots": {"type": "int", "default": 300},
+            "cluster_rpc": {"type": "str", "required": True},
         },
         supports_check_mode=True,
     )
@@ -46,7 +48,7 @@ def main():
         "machine": pathlib.Path("/etc/machine-id").read_text().strip(),
         "runs": validator.process is not None,
         "identity": None,
-        "hands_over": validator.hands_over,
+        "proven": validator.proven,
         "boots_staked": os.path.realpath(link) == os.path.realpath(f"{os.path.dirname(link)}/staked.json"),
     }
 
@@ -60,13 +62,14 @@ def main():
     except Unknown as problem:
         answer(False, str(problem))
 
-    node = as_running({}, validator.process)
+    node = as_running({"cluster_rpc": module.params["cluster_rpc"]}, validator.process)
     found.update(
         votes_for=node["votes_for"],
         staked=pubkey(validator.staked) if os.path.isfile(validator.staked) else None,
         unstaked=pubkey(validator.unstaked) if os.path.isfile(validator.unstaked) else None,
         version=release_version(validator.process["program"]) or "unknown",
         voters=validator.voters,
+        ledger=validator.ledger,
         history=os.path.isfile(validator.history(found["identity"])),
         confirms=validator.confirms_the_switch(),
     )

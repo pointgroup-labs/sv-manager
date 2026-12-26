@@ -13,7 +13,7 @@ make restart  NODE=my-validator   # apply it in a gap between leader slots
 
 - **Two validators never vote with one key.** `make activate` refuses unless it can prove that
   no other node uses the identity.
-- **A second server takes over within seconds.** `make hotswap` moves the identity together with the votes
+- **A second server takes over within a second.** `make hotswap` moves the identity together with the votes
   it has cast.
 - **A running validator is never surprised.** New versions and flags are staged. They take
   effect when you run `make restart`, not when the validator crashes at night.
@@ -63,7 +63,7 @@ Already running a validator? [Take it over](docs/migrating.md) with `make migrat
 | `make deploy` | Checks the server, installs and stages. Starts only a validator that never ran, unstaked |
 | `make activate` | Waits until the validator has caught up, then starts voting if no other node votes with this identity |
 | `make restart` | Waits for a gap between leader slots, applies what is staged and checks that the validator is back |
-| `make hotswap` | Moves voting to this host from the one that votes now, within seconds |
+| `make hotswap` | Moves voting to this host from the one that votes now, within a second |
 | `make status` | Shows service, identity, sync, votes and TPU |
 | `make doctor` | Finds what costs the validator its rewards, or soon will: an empty vote account, a missing BLS key, skipped blocks, an old version, a full or worn disk, a wrong clock |
 | `make migrate` | Takes over a validator that another tool installed |
@@ -150,11 +150,11 @@ sv_config: {layout: {verify_tile_count: 6}}  # any setting of its configuration 
 ```
 
 `make deploy` compiles it for the processor of the host, which takes minutes, and lets it check the configuration. It needs
-24 CPU threads, 256 GB of memory and nothing else on the server. It always starts from a snapshot, so a restart takes
+40 CPU threads (24 cores), 256 GB of memory and nothing else on the server. It always starts from a snapshot, so a restart takes
 longer than with Agave.
 
-- `make hotswap` and `make migrate` refuse it for now. To move the identity, stop one validator and run `make activate` for the
-  other.
+- `make hotswap` works between Firedancer and Agave in both directions, but no real servers have done it yet. So it needs
+  `sv_allow_untested: true`; try it on testnet. `make migrate` refuses Firedancer.
 - To change a voting host from Agave to Firedancer or back: `make deploy` and `make restart` with `sv_resume_staked: false`,
   then `make activate`. Nobody votes in between. If a restart cannot reserve memory in pieces of 1 GB, reboot the server.
 - Its telemetry is off. `sv_config: {telemetry: true}` sends its authors reports about how it runs.

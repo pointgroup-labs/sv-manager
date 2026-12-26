@@ -66,9 +66,14 @@ def read_vote(url, vote_account, call=rpc):
     return vote_state(call(url, "getVoteAccounts", _only(vote_account)), vote_account)
 
 
+def own_vote(node, call=rpc):
+    """Return the same for the vote account of the running validator, as that validator sees it."""
+    return vote_state(ask(node, "getVoteAccounts", _only(node["votes_for"]), call), node["votes_for"])
+
+
 def is_voter(node, running, call=rpc):
     """Say whether the identity `running` votes for the vote account, whatever the inventory calls it."""
-    state = vote_state(ask(node, "getVoteAccounts", _only(node["votes_for"]), call), node["votes_for"])
+    state = own_vote(node, call)
     return running == node["staked_pubkey"] or bool(state and state[0] == running)
 
 

@@ -8,6 +8,7 @@
     here: "{{ sv_voters[inventory_hostname] }}"
     others: "{{ sv_voters | dict2items | rejectattr('key', 'equalto', inventory_hostname) | items2dict }}"
     vote_account: "{{ sv_vote_account }}"
+    allow_untested: "{{ sv_allow_untested | bool }}"
     resume_staked: >-
       {{ dict([inventory_hostname] | product([sv_resume_staked | bool]))
          | combine(dict(sv_others | zip(sv_others | map('extract', hostvars) | map(attribute='sv_resume_staked', default=true) | map('bool')))) }}
@@ -31,7 +32,7 @@
   ansible.builtin.debug:
     msg: >-
       {{ sv_identity }} would move from {{ sv_from }} ({{ sv_voters[sv_from].version }}) to {{ inventory_hostname }}
-      ({{ sv_voters[inventory_hostname].version }}). Nobody votes for a few seconds.
+      ({{ sv_voters[inventory_hostname].version }}). Nobody votes for about a second.
   when: ansible_check_mode
 
 - name: Wait until this host is ready and no leader slot is near (Ctrl-C is safe)
@@ -39,6 +40,7 @@
     identity_link: "{{ sv_identity_link }}"
     leader: "{{ sv_identity }}"
     idle_slots: "{{ sv_hotswap_idle_slots }}"
+    cluster_rpc: "{{ sv_cluster_rpc }}"
   become: true
   become_user: "{{ sv_user }}"
   register: sv_ready
@@ -68,7 +70,7 @@
 
 - name: Say how long nobody voted
   ansible.builtin.debug:
-    msg: "Nobody voted for about {{ '%.1f' | format([sv_taken.taken_at - sv_given.stopped_at, 0] | max) }} s."
+    msg: "Nobody voted for about {{ '%.1f' | format([sv_taken.taken_at - sv_given.stopped_at, 0] | max) }} s, by the clocks of both hosts."
 
 - name: Require votes
   ansible.builtin.assert:

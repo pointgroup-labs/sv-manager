@@ -9,7 +9,7 @@ class Problem(Exception):
         self.refusal = refusal
 
 
-def choose_source(name, here, others, vote_account, resume_staked):
+def choose_source(name, here, others, vote_account, resume_staked, allow_untested=False):
     """Return the host in `others` that votes now, or None if `name` votes itself.
 
     `here` and the values of `others` come from the module `voter`. `resume_staked` has each host's setting.
@@ -50,13 +50,13 @@ def choose_source(name, here, others, vote_account, resume_staked):
 
     source, there = voting[0], others[voting[0]]
     everyone = {name: here, **others}
-    fixed = sorted(host for host in (name, source) if not everyone[host]["hands_over"])
-    if fixed:
+    unproven = sorted(host for host in (name, source) if not everyone[host]["proven"])
+    if unproven and not allow_untested:
         raise Problem(
             "unsuitable_host",
-            f"The client on {' and '.join(fixed)} cannot hand its votes over yet. Stop {source} with "
-            f"`systemctl disable --now sv-validator`, then run `make activate` for {name}, which proves "
-            "that nobody votes before it switches.",
+            f"{' and '.join(unproven)} runs Firedancer, whose votes have not moved between real servers yet. "
+            "Try it on testnet with `sv_allow_untested: true`. Or stop the validator on "
+            f"{source} with `systemctl disable --now sv-validator` and run `make activate` for {name}.",
         )
     boots_staked = sorted(host for host in everyone if resume_staked[host] or everyone[host]["boots_staked"])
     if boots_staked:

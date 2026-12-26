@@ -18,7 +18,7 @@ source:
 clusters:
   testnet: {snapshot_servers: ["http://solana-testnet-rpc.jumpisolated.com:8899"], max_accounts: 200000000}
   mainnet: {snapshot_servers: ["http://solana-mainnet-rpc.jumpisolated.com:8899"], max_accounts: null}
-min_cores: 24
+min_cores: 40  # measured with its default threads, 26.11.5
 new_key: [firedancer, keys, new]
 options:
   commission_bps: {type: int, min: 0, max: 10000, default: 800}

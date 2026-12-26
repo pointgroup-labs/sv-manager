@@ -43,6 +43,20 @@ except ImportError:  # unit tests import the file directly
     from solana import VOTES_AHEAD, Refused, RpcError, check_vote_is_idle, point_link, rpc
 
 
+# The other host of a hotswap waits a minute for the votes, and its `set-identity` may take 20 s more.
+TAKEOVER_SECONDS = 90
+
+
+def takeover_ends_in(ledger, now):
+    """Return for how many seconds the host that got the votes of this one may still start to vote."""
+    try:
+        with open(f"{ledger}/.sv-manager-hotswap") as file:
+            passed = now - float(file.read())
+    except (OSError, ValueError):
+        return 0
+    return round(TAKEOVER_SECONDS - passed) if 0 <= passed < TAKEOVER_SECONDS else 0
+
+
 def check_nobody_votes(node, call=rpc, sleep=time.sleep):
     """Raise Refused unless the identity is provably idle. Unknown counts as busy."""
     cluster, identity = node["cluster_rpc"], node["staked_pubkey"]
@@ -114,6 +128,13 @@ def main():
                 "unstaked identity of this host. Run `make restart` to boot from the configured one, "
                 "then repeat.",
                 refusal="restart_first",
+            )
+        wait = takeover_ends_in(validator.ledger, time.time())
+        if wait:
+            module.fail_json(
+                msg="Nothing changed: a hotswap has just taken the identity from here, and the other host "
+                f"may still start to vote. Repeat in {wait} s.",
+                refusal="wait",
             )
         try:
             check_nobody_votes(node)

@@ -11,7 +11,7 @@ A rewrite. `make migrate` takes over a validator set up by v1; v1 stays at the t
 - `CONFIRM=<code>` runs exactly the change that `DRYRUN=1` showed. Mainnet requires it.
 - Fast restarts: the validator saves its state on every clean stop and starts from it without looking for a snapshot.
   `make restart` says how long the validator was away.
-- `make hotswap` moves voting to a second server within seconds, together with the votes already cast.
+- `make hotswap` moves voting to a second server within a second, together with the votes already cast.
 - `make activate` replaces a dead server even without its vote history, once old votes no longer matter.
 - `make doctor` finds what costs a validator its rewards, or soon will, and exits with an error if it finds a problem.
 - `sv_metrics_url` sends metrics to Grafana Cloud or any Prometheus. A dashboard and alert rules are in `monitoring/`.

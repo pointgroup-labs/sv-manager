@@ -3,7 +3,6 @@
 import json
 import mmap
 import os
-import pathlib
 import re
 import time
 
@@ -47,9 +46,9 @@ def validator_of(module):
 
 
 class Validator:
-    """A running validator. `hands_over` says whether another host can go on with its votes."""
+    """A running validator. `proven` says whether its votes have moved between real servers already."""
 
-    hands_over = False
+    proven = False
 
     def __init__(self, module, process):
         self.module, self.process = module, process
@@ -69,6 +68,7 @@ class Validator:
     def switch(self, keypair, *flags):
         """Return the problem, or an empty string once the validator runs `keypair`."""
         code, output, error = self.run("set-identity", *flags, keypair)
+        self.switched_at = time.time()
         if code == 0 and self.identity() == pubkey(keypair):
             return ""
         return error.strip() or output.strip() or "the validator kept its identity"
@@ -77,21 +77,24 @@ class Validator:
         """The votes it has cast, always in the ledger. Without them the next voter could contradict them."""
         return f"{self.ledger}/vote_history-{identity}.bin"
 
-    def confirms_the_switch(self):
-        return False
+    def final_history(self, identity):
+        """The same, after it has switched away from `identity`."""
+        return self.history(identity)
 
 
 class Firedancer(Validator):
-    """It finds the running validator by itself, through shared memory."""
+    """It finds the running validator by itself, through shared memory.
+
+    It answers only between two commands, so an answer after a switch proves that every part has switched.
+    """
 
     def command(self, *arguments):
-        return [self.process["program"], *arguments]
+        # Without its file even these commands plan for the default threads, and refuse if those do not fit.
+        config = self.process["argv"][self.process["argv"].index("--config") + 1]
+        return [self.process["program"], arguments[0], "--config", config, *arguments[1:]]
 
     def run(self, *arguments):
         code, output, error = super().run(*arguments)
-        # Each command leaves a log file of its own in /tmp.
-        for path in re.findall(r'^Log at "(/tmp/fd-[^"/]+)"$', error, re.M):
-            pathlib.Path(path).unlink(missing_ok=True)
         return code, output, "\n".join(re.findall(r"^ERR .*?\): (.+)", error, re.M)) or error
 
     def identity(self):
@@ -107,9 +110,25 @@ class Firedancer(Validator):
         history = next((p for p in (path, f"{path}.bak") if os.path.exists(p) and os.path.getsize(p)), None)
         return self.switch(keypair, *(["--vote-history-file", history] if history else []))
 
+    def go_on(self, keypair):
+        """Switch to `keypair` with the votes that are here."""
+        path = self.history(pubkey(keypair))
+        if not any(os.path.exists(p) and os.path.getsize(p) for p in (path, f"{path}.bak")):
+            return f"{path} is missing"  # it would take that for a key that never voted
+        return self.start_voting(keypair)
+
+    def final_history(self, identity):
+        return f"{self.history(identity)}.bak"
+
+    def confirms_the_switch(self):
+        return True
+
+    def stop_voting(self, identity):
+        return self.switch(self.unstaked)
+
 
 class Agave(Validator):
-    hands_over = True
+    proven = True
 
     def command(self, *arguments):
         return [self.process["program"], "--ledger", self.ledger, *arguments]
@@ -124,6 +143,20 @@ class Agave(Validator):
         """Switch to `keypair` when nobody votes with it."""
         known = os.path.exists(self.history(pubkey(keypair)))
         return self.switch(keypair, *([] if known else ["--do-not-require-vote-history"]))
+
+    def go_on(self, keypair):
+        """Switch to `keypair` with the votes that are here; it refuses by itself without them."""
+        return self.switch(keypair)
+
+    def stop_voting(self, identity):
+        """Return the problem, or an empty string once the voting thread has left `identity`."""
+        log_size = self.log_size()
+        code, output, error = self.run("set-identity", self.unstaked)
+        if code != 0:
+            return error.strip() or output.strip()
+        if not self.wait_until_silent(identity, pubkey(self.unstaked), log_size):
+            return f"{self.log} does not confirm that voting has stopped"
+        return ""
 
     def confirms_the_switch(self):
         """Say whether `wait_until_silent` can work with this release and its log settings."""
@@ -148,6 +181,6 @@ class Agave(Validator):
                     log.seek(log_size if os.fstat(log.fileno()).st_size >= log_size else 0)
                     if line in log.read():
                         return True
-            time.sleep(0.05)
+            time.sleep(0.01)
         now = process_of(VALIDATOR)
         return now is None or now["pid"] != self.process["pid"]  # it ended, and boots as `new`

@@ -1,8 +1,8 @@
 # Keep a second server ready
 
 Two servers can stand behind one validator identity: one votes, the other follows the chain unstaked. Then an upgrade
-costs seconds without votes instead of minutes, and a dead server is replaced at once. Both must run an Agave-based
-client: `make hotswap` refuses Firedancer for now.
+costs seconds without votes instead of minutes, and a dead server is replaced at once. One of them may run Firedancer, see
+the [README](../README.md#firedancer).
 
 ## Set up the pair
 
@@ -39,6 +39,10 @@ with this vote account which identity they run. The hotswap
 2. makes the old host boot unstaked, switches its identity, and waits until its log confirms that voting has stopped;
 3. copies the vote history, so that the new host cannot contradict votes already cast;
 4. switches the identity on the new host and waits for its first vote.
+
+The new host does everything slow before step 2 and then only waits for the vote history, so the gap without
+votes stays under a second if a round trip from your computer to the servers takes less than 200 ms. That was measured with stub
+validators, not yet on real servers. The command ends with the measured time. Firedancer adds up to four slots, as it always waits for the next leader window.
 
 If the new host refuses, the old one votes again. If it cannot be known whether the new host votes, nothing else happens
 and the message says what to check. `DRYRUN=1` checks both hosts first.

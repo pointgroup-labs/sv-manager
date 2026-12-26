@@ -1,5 +1,5 @@
 #!/bin/bash
-# One scenario against a systemd container with a stub validator: lifecycle, activate, restart, port, migrate, settings, sidecar, host, agent, doctor, metrics, hotswap, failover, patches, firedancer or change.
+# One scenario against a systemd container with a stub validator: lifecycle, activate, restart, port, migrate, settings, sidecar, host, agent, doctor, metrics, hotswap, failover, patches, firedancer, change or mixed.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 scenario=$1
@@ -605,7 +605,7 @@ hotswap() {
   expect "the preview changes nothing" "$(voters)" "$staked $spare"
 
   sv hotswap "" NODE=b || fail hotswap
-  grep -Eo 'Nobody voted for about [0-9.]+ s' "$work/out" || fail "the report says how long nobody voted"
+  grep -Eo 'Nobody voted for about [01]\.[0-9] s' "$work/out" || fail "nobody voted for too long"
   expect "the identity moves" "$(voters)" "$unstaked $staked"
   expect "with the very last vote" "$(b cat $ledger/vote_history-$staked.bin)" "last vote"
   expect "both hosts boot unstaked" "$(on readlink /etc/sv-manager/keys/identity.json) $(b readlink /etc/sv-manager/keys/identity.json)" \
@@ -645,8 +645,12 @@ failover() {
   wait "$breaker"; docker unpause "$name-b" >/dev/null
   grep -q 'It is unclear who votes' "$work/out" || fail "the report says what is unknown"
   expect "after a lost connection nobody votes" "$(voters)" "$unstaked $spare"
+  sv activate "" NODE=node && fail "activated while the other host may still take the identity"
+  grep -q 'may still start to vote' "$work/out" || fail "refusal names the other host"
+  step "after a hotswap activate waits for the other host to give up"
   sv hotswap "" NODE=b && fail "moved an identity that nobody runs"
   grep -q 'If nobody votes, use' "$work/out" || fail "refusal names make activate"
+  on su solana -c "echo 1 > $ledger/.sv-manager-hotswap"  # long ago
   sv activate "" NODE=node || fail "the way out that the report names"
   expect "and the named way out works" "$(voters)" "$staked $spare"
 
@@ -758,16 +762,17 @@ Y
 }
 
 # The stand-in is compiled from a repository like the real one, and takes a file instead of flags.
-stub_firedancer() {
+stub_firedancer() { # [container]
+  local node=${1:-$name}
   mkdir -p "$work/clients" "$work/builders/stub"
   echo '{default_client: stub-fd, clients: {stub-fd: ">=26.11.0"}}' > "$work/builders/stub/builder.yaml"
-  docker cp -q tests/e2e/stub/firedancer "$name:/srv/stub-fd"
-  on bash -c 'cd /srv/stub-fd && git init -q && git add . && git -c user.name=t -c user.email=t@t commit -qm x'
+  docker cp -q tests/e2e/stub/firedancer "$node:/srv/stub-fd"
+  docker exec "$node" bash -c 'cd /srv/stub-fd && git init -q && git add . && git -c user.name=t -c user.email=t@t commit -qm x'
   cat > "$work/clients/stub-fd.yaml" <<Y
 extends: firedancer
 source:
   git: file:///srv/stub-fd
-  commits: {26.11.5: $(on git -C /srv/stub-fd rev-parse HEAD)}
+  commits: {26.11.5: $(docker exec "$node" git -C /srv/stub-fd rev-parse HEAD)}
   native: true
   output: build
   programs: [firedancer]
@@ -858,6 +863,39 @@ change() {
   sv activate || fail "activate with the other client"
   sv deploy "$with -e sv_resume_staked=false" && sv restart "$with -e sv_resume_staked=false" && sv activate "$with" || fail "change back"
   expect "and back, with its votes" "$(identity) $(on cat "$ledger/used-history")" "$staked vote_history-$staked.bin"
+}
+
+# One host of the pair runs Agave, the other one Firedancer.
+mixed() {
+  pair
+  history
+  stub_firedancer "$name-b"
+  python3 - "$work/inventory/testnet.yml" "$work/fd.yml" <<'PY'
+import sys, yaml
+path, client = sys.argv[1:]
+inventory = yaml.safe_load(open(path))
+inventory["all"]["hosts"]["b"].update(yaml.safe_load(open(client)))
+yaml.safe_dump(inventory, open(path, "w"))
+PY
+  sv deploy "" NODE=b && sv restart "" NODE=b || fail "a spare of another kind"
+  sv hotswap "-e sv_allow_untested=false" NODE=b && fail "an unproven pair was not refused"
+  grep -q 'b runs Firedancer' "$work/out" || fail "refusal names the host"
+  step "votes move between clients of two kinds only on request"
+
+  b touch /tmp/votes-elsewhere  # Firedancer asks the RPC of the cluster, which sees no votes without it
+  sv hotswap "" NODE=b || fail "hotswap to Firedancer"
+  grep -Eo 'Nobody voted for about [0-9.]+ s' "$work/out"
+  expect "Firedancer takes over" "$(voters)" "$unstaked $staked"
+  expect "with the very last vote of Agave" "$(b cat $ledger/used-votes)" "last vote"
+  on touch /tmp/refuse
+  sv hotswap "" NODE=node && fail "a refusal was called a success"
+  grep -q 'b votes again' "$work/out" || fail "the report says who votes"
+  expect "Firedancer votes again if Agave refuses" "$(voters)" "$unstaked $staked"
+  on rm /tmp/refuse
+  sv hotswap "" NODE=node || fail "hotswap to Agave"
+  grep -Eo 'Nobody voted for about [0-9.]+ s' "$work/out"
+  expect "Agave takes over" "$(voters)" "$staked $spare"
+  expect "with the votes of Firedancer" "$(on cat "$ledger/vote_history-$staked.bin")" "votes of firedancer"
 }
 
 "$scenario"

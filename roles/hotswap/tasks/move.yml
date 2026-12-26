@@ -1,11 +1,38 @@
 ---
 - name: Move the identity
+  any_errors_fatal: false  # with it, a lost connection skips the rest in spite of `ignore_unreachable`
   vars:
-    # The previous host has its complete vote history, and `activate` refuses if the other one votes.
+    # The previous host has its complete vote history. Only a stop surely ends what the other one may still do.
     sv_unclear: >-
-      It is unclear who votes. Look at `make status` of both hosts. If nobody votes, run
+      It is unclear who votes. Look at `make status` of both hosts. If nobody votes, first run
+      `systemctl stop sv-validator` on {{ inventory_hostname }}, which may still take the identity, and then
       `make activate {{ sv_make_args | replace(inventory_hostname, sv_from) }}`.
+    sv_inbox: "{{ sv_voters[inventory_hostname].ledger }}/.sv-manager-votes-{{ sv_moment }}"
   block:
+    - name: Name this attempt
+      ansible.builtin.set_fact:
+        sv_moment: "{{ '%.0f' | format(now().timestamp() * 1000) }}"
+
+    # From here on this host needs nothing but the votes. All that is slow happens while the other one still votes.
+    - name: Get ready to vote here
+      pointgroup.sv_manager.take_identity:
+        identity: "{{ sv_identity }}"
+        inbox: "{{ sv_inbox }}"
+        cluster_rpc: "{{ sv_cluster_rpc }}"
+      become: true
+      become_user: "{{ sv_user }}"
+      async: 300
+      poll: 0
+      register: sv_waiting
+
+    - name: See that this host is ready
+      ansible.builtin.wait_for:
+        path: "{{ sv_inbox }}"
+        timeout: 20
+        sleep: 1
+      become: true
+      become_user: "{{ sv_user }}"
+
     - name: Stop voting there
       pointgroup.sv_manager.give_identity:
         identity: "{{ sv_identity }}"
@@ -15,18 +42,32 @@
       register: sv_given
       ignore_unreachable: true
 
+    # Nobody votes now, so no task may come in between.
+    - name: Start voting here
+      pointgroup.sv_manager.hand_votes:
+        inbox: "{{ sv_inbox }}"
+        votes: "{{ sv_given.votes }}"
+      become: true
+      become_user: "{{ sv_user }}"
+      when: sv_given.votes is defined
+      register: sv_handed
+      failed_when: false
+      ignore_unreachable: true
+
     - name: Require that voting has stopped
       ansible.builtin.assert:
         that: sv_given.votes is defined
         quiet: true
 
-    - name: Start voting here
-      pointgroup.sv_manager.take_identity:
-        identity: "{{ sv_identity }}"
-        votes: "{{ sv_given.votes }}"
+    - name: See the first vote
+      ansible.builtin.async_status:
+        jid: "{{ sv_waiting.ansible_job_id }}"
       become: true
       become_user: "{{ sv_user }}"
       register: sv_taken
+      until: sv_taken.finished | default(false) | bool
+      retries: 150
+      delay: 1
       ignore_unreachable: true
 
     - name: Require an answer
@@ -34,6 +75,33 @@
         that: sv_taken.voting is defined
         quiet: true
   rescue:
+    - name: Send this host home
+      pointgroup.sv_manager.hand_votes:
+        inbox: "{{ sv_inbox }}"
+      become: true
+      become_user: "{{ sv_user }}"
+      when: sv_given.votes is not defined
+      failed_when: false
+      ignore_unreachable: true
+
+    - name: Read why this host was not ready
+      ansible.builtin.async_status:
+        jid: "{{ sv_waiting.ansible_job_id }}"
+      become: true
+      become_user: "{{ sv_user }}"
+      when: sv_given is not defined and sv_waiting.ansible_job_id is defined
+      register: sv_reason
+      until: sv_reason.finished | default(false) | bool
+      retries: 10
+      delay: 1
+      failed_when: false
+      ignore_unreachable: true
+
+    - name: Report that this host was not ready
+      ansible.builtin.fail:
+        msg: "Nothing changed: {{ inventory_hostname }} did not get ready. {{ sv_reason.msg | default(sv_waiting.msg) | default('It did not say why') }}"
+      when: sv_given is not defined
+
     # A lost connection ends up here as well, and without `ansible_failed_result`.
     - name: Report that voting did not stop
       ansible.builtin.fail:
@@ -51,6 +119,7 @@
     - name: Give the identity back
       pointgroup.sv_manager.take_identity:
         identity: "{{ sv_identity }}"
+        cluster_rpc: "{{ sv_cluster_rpc }}"
       delegate_to: "{{ sv_from }}"
       become: true
       become_user: "{{ hostvars[sv_from].sv_user | default('solana') }}"

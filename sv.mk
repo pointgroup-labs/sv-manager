@@ -25,7 +25,7 @@ activate: ## Start voting, once caught up and if no other node votes with this i
 restart: ## Apply what is staged, in a gap between leader slots
 	$(call sv_play,restart)
 
-hotswap: ## Move voting to NODE from the host that votes now, within seconds
+hotswap: ## Move voting to NODE from the host that votes now, within a second
 	$(call sv_play,hotswap)
 
 status: ## Show service, identity, sync, votes and TPU

@@ -57,6 +57,8 @@ elif command == "configure":
         fail("snapshots ... does not support undo but was not valid")
     with open("/tmp/configured", "a") as file:
         file.write(argv[1] + "\n")
+elif command in ("get-identity", "set-identity") and not config:
+    fail("auto layout cannot set affinity for tile `replay:0` because all the CPUs are already assigned")
 elif command == "get-identity":
     subprocess.run(["pgrep", "-f", "firedancer run"], stdout=subprocess.DEVNULL).returncode == 0 or fail("No running validator found.")
     print(running.read_text())
@@ -66,11 +68,12 @@ elif command == "set-identity":
         history = pathlib.Path(argv[argv.index("--vote-history-file") + 1])
         history.stat().st_size or fail("cannot read the vote history")
         (LEDGER / "used-history").write_text(history.name)
+        (LEDGER / "used-votes").write_text(history.read_text())
     for key in (old, new):
         file = LEDGER / f"vote_history-{key}.bin"
         if file.exists():
             file.rename(f"{file}.bak")
-    (LEDGER / f"vote_history-{new}.bin").write_text("votes")
+    (LEDGER / f"vote_history-{new}.bin").write_text("votes of firedancer")
     running.write_text(new)
 elif command == "run":
     os.geteuid() == 0 or fail("insufficient permissions")

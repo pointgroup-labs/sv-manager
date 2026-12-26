@@ -46,7 +46,7 @@ if "set-identity" in argv:
         sys.exit("refused on request")
     running.write_text(new)
     # Like the real one: the voting thread switches later and votes until then.
-    late = "sleep 1; "
+    late = "sleep 0.1; "
     if old == voter:
         late += f"echo last vote > {ledger}/vote_history-{old}.bin; "
     if not pathlib.Path("/tmp/mute").exists():

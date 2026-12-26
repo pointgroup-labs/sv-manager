@@ -16,6 +16,7 @@
 - name: Look at the validators of all hosts with this vote account
   pointgroup.sv_manager.voter:
     identity_link: "{{ hostvars[item].sv_keys_dir | default('/etc/sv-manager/keys') }}/identity.json"
+    cluster_rpc: "{{ sv_cluster_rpc }}"
   delegate_to: "{{ item }}"
   become: true
   become_user: "{{ hostvars[item].sv_user | default('solana') }}"
