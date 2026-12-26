@@ -1,5 +1,5 @@
 #!/bin/bash
-# One scenario against a systemd container with a stub validator: lifecycle, activate, restart, port, migrate, settings, sidecar, host, agent, doctor, metrics, hotswap, failover or patches.
+# One scenario against a systemd container with a stub validator: lifecycle, activate, restart, port, migrate, settings, sidecar, host, agent, doctor, metrics, hotswap, failover, patches, firedancer or change.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 scenario=$1
@@ -31,6 +31,7 @@ start_node() { # <container>
   docker cp -q "$work/v1.tar.gz" "$1:/srv/"
   docker cp -q "$work/v2.tar.gz" "$1:/srv/"
   docker exec -i "$1" bash -e <<'IN'
+until systemctl is-active -q systemd-tmpfiles-setup; do sleep 0.2; done 2>/dev/null  # empties /tmp, where apt works
 apt-get install -qq git >/dev/null 2>&1 || { apt-get update -qq; apt-get install -qq git >/dev/null 2>&1; }
 mkdir /srv/stub-sidecar && cd /srv/stub-sidecar && git init -q
 cat > sidecar.sh <<'S'
@@ -121,7 +122,7 @@ activate() {
   sv deploy "-e stub=2" || fail "deploy of a new version"
   on touch /tmp/votes-elsewhere
   sv activate && fail "activated while voting elsewhere"
-  grep -q 'voting on another node' "$work/out" || fail "refusal names the reason"
+  grep -q 'voting right now' "$work/out" || fail "refusal names the reason"
   expect "a voting identity is not activated" "$(identity)" "$unstaked"
   on rm /tmp/votes-elsewhere
   sv activate "-e sv_vote_account=Stake11111111111111111111111111111111111111" && fail "activated with another vote account"
@@ -754,6 +755,109 @@ Y
   expect "another host compiles for this one" "$(on "$(release)/bin/agave-validator" --version | grep -o src:third)" src:third
   sv deploy "" NODE=node || fail "deploy without the patch"
   expect "without the patch the official release is staged" "$(release | grep -c stub-client || true)" 0
+}
+
+# The stand-in is compiled from a repository like the real one, and takes a file instead of flags.
+stub_firedancer() {
+  mkdir -p "$work/clients" "$work/builders/stub"
+  echo '{default_client: stub-fd, clients: {stub-fd: ">=26.11.0"}}' > "$work/builders/stub/builder.yaml"
+  docker cp -q tests/e2e/stub/firedancer "$name:/srv/stub-fd"
+  on bash -c 'cd /srv/stub-fd && git init -q && git add . && git -c user.name=t -c user.email=t@t commit -qm x'
+  cat > "$work/clients/stub-fd.yaml" <<Y
+extends: firedancer
+source:
+  git: file:///srv/stub-fd
+  commits: {26.11.5: $(on git -C /srv/stub-fd rev-parse HEAD)}
+  native: true
+  output: build
+  programs: [firedancer]
+  build: mkdir -p build && cp firedancer build/
+Y
+  cat > "$work/fd.yml" <<Y
+sv_builder: stub
+sv_builder_paths: ["$PWD/builders", "$work/builders"]
+sv_client_paths: ["$PWD/clients", "$work/clients"]
+sv_client_version: ""
+sv_client_url: ""
+sv_client_sha256: ""
+Y
+}
+
+firedancer() {
+  stub_firedancer
+  local with="-e @$work/fd.yml"
+  echo '{"sv_config": {"nonsense": {"a": 1}}}' > "$work/bad.json"
+  sv migrate "$with" && fail "migrated to Firedancer"
+  grep -q 'cannot switch to stub-fd' "$work/out" || fail "refusal of migrate names the reason"
+  sv deploy "$with -e @$work/bad.json" && fail "a setting that the client does not know was accepted"
+  grep -q 'does not accept this configuration: .*nonsense.a' "$work/out" || fail "the unknown setting is named"
+  step "the client itself checks the configuration"
+
+  sv deploy "$with" || fail deploy
+  expect "it starts unstaked and prepares the host before" "$(on cat /tmp/configured) $(identity)" "init $unstaked"
+  sv deploy "$with" || fail "second deploy"
+  grep -Eq 'changed=0 ' "$work/out" || fail "second deploy changed something"
+  step "second deploy changes nothing"
+  on touch /tmp/votes-elsewhere
+  sv activate "$with" && fail "activated while voting elsewhere"
+  on rm /tmp/votes-elsewhere
+  expect "a voting identity is not activated" "$(identity)" "$unstaked"
+  pid=$(main_pid)
+  on systemctl kill -s STOP sv-validator  # it accepts connections and answers none, like the real one while it loads
+  sv restart "$with" || fail "restart while it loads"
+  [ "$(main_pid)" != "$pid" ] || fail "nothing was restarted while it loads"
+  step "a validator that is still loading can be restarted"
+  sv activate "$with" || fail activate
+  expect activate "$(identity)" "$staked"
+  pid=$(main_pid)
+  on touch /tmp/votes-elsewhere  # the RPC of the cluster sees no votes without it
+  on systemctl kill -s STOP sv-validator
+  sv restart "$with" && fail "restarted a voter that does not answer"
+  grep -q 'is voting right now' "$work/out" || fail "refusal says that it votes"
+  on systemctl kill -s CONT sv-validator
+  on rm /tmp/votes-elsewhere
+  expect "one that votes and does not answer is left alone" "$(main_pid)" "$pid"
+  on systemctl kill -s KILL sv-validator; sleep 3
+  expect "a crash keeps the staked identity" "$(identity)" "$staked"
+  sv status "$with" || fail status
+  grep -q 'client: stub-fd 26.11.5' "$work/out" && grep -q "$staked (staked)" "$work/out" || fail "status shows the client and the role"
+  step status
+
+  on bash -c 'echo "[100, 100000]" > /tmp/leader-slots'
+  pid=$(main_pid)
+  sv restart "$with -e sv_restart_wait_minutes=0" && fail "restarted before a leader slot"
+  grep -q 'Nothing changed: the next gap' "$work/out" || fail "refusal names the next gap"
+  expect "a restart waits for a leader gap" "$(main_pid)" "$pid"
+  on rm /tmp/leader-slots
+  sv restart "$with" || fail restart
+  [ "$(main_pid)" != "$pid" ] || fail "nothing was restarted"
+  expect "and keeps the identity" "$(identity)" "$staked"
+  on logrotate --force /etc/logrotate.d/sv-manager
+  expect "log rotation empties the log that it keeps open" "$(on stat -c %s /var/log/sv-manager/validator.log)" 0
+  expect "its commands leave no logs behind" "$(on bash -c 'ls /tmp/fd-* 2>/dev/null | grep -vc keys' || true)" 0
+}
+
+# From one kind of client to the other and back.
+change() {
+  stub_firedancer
+  local with="-e @$work/fd.yml"
+  sv deploy "$with" && sv activate "$with" || fail "a voting Firedancer"
+  on bash -c "echo '{\"unit\": \"old.service\", \"sidecar\": \"\", \"boots_as\": \"$staked\"}' > /opt/sv-manager/migrated-from.json"
+  on systemctl stop sv-validator
+  sv migrate-back "$with" && fail "the old service took over the votes"
+  grep -q 'sv-validator.service is Firedancer' "$work/out" || fail "refusal of migrate-back names the reason"
+  on rm /opt/sv-manager/migrated-from.json; on systemctl start sv-validator
+  step "the service from before a migration does not go on with its votes"
+  sv deploy || fail "deploy of another kind of client"
+  sv restart && fail "another kind of client took over the votes"
+  grep -q 'client is of another kind' "$work/out" || fail "refusal names the reason"
+  expect "another kind of client never boots staked" "$(identity)" "$staked"
+  sv deploy "-e sv_resume_staked=false" && sv restart "-e sv_resume_staked=false" || fail "change of the client"
+  expect "it takes over unstaked, and the host is cleaned up" \
+    "$(running_version) $(identity) $(on tail -1 /tmp/configured) $(on bash -c "ls $ledger | grep -c vote_history-$unstaked" || true)" "1 $unstaked fini 0"
+  sv activate || fail "activate with the other client"
+  sv deploy "$with -e sv_resume_staked=false" && sv restart "$with -e sv_resume_staked=false" && sv activate "$with" || fail "change back"
+  expect "and back, with its votes" "$(identity) $(on cat "$ledger/used-history")" "$staked vote_history-$staked.bin"
 }
 
 "$scenario"

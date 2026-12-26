@@ -26,6 +26,7 @@
           commit: "{{ sv_plan.sidecar.source.commit }}"
           script: "{{ sv_plan.sidecar.source.build }}"
           artifacts: ["{{ sv_plan.sidecar.source.artifact }}"]
+          packages: "{{ sv_build_packages }}"
           patches: []
           free_gb: 0
 

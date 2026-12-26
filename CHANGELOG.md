@@ -5,7 +5,7 @@
 A rewrite. `make migrate` takes over a validator set up by v1; v1 stays at the tag `latest`.
 
 - `make deploy`, `activate`, `restart`, `hotswap`, `status`, `doctor`, `migrate`, `migrate-back` and `builder-stop`.
-- Clients `jito`, `allnodes-jito` and `allnodes-harmonic`; block builders `native`, `jito`,
+- Clients `jito`, `allnodes-jito`, `allnodes-harmonic` and `firedancer`; block builders `native`, `jito`,
   `gravity` and `harmonic`. Others are data files.
 - For AI agents: `AGENTS.md`, the skill `operate-validator`, `OUTPUT=json` and `WAIT=0`.
 - `CONFIRM=<code>` runs exactly the change that `DRYRUN=1` showed. Mainnet requires it.

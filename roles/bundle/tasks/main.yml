@@ -6,10 +6,13 @@
     sv_own_tpu:
       tpu: "{{ sv_tpu.address if sv_tpu.mode == 'custom' else '@OWN_TPU@' }}"
       forwards: "{{ sv_tpu.forwards_address if sv_tpu.mode == 'custom' else '@OWN_TPU_FORWARDS@' }}"
-    sv_validator_files:
-      start.sh: "{{ lookup('ansible.builtin.template', 'start.sh.j2') }}"
-      stop.sh: "{{ lookup('ansible.builtin.template', 'stop.sh.j2') }}"
+    sv_validator_files: "{{ sv_validator_unit | combine(sv_scripts, sv_config_files if sv_plan.config is not none else {}) }}"
+    sv_validator_unit:
       sv-validator.service: "{{ lookup('ansible.builtin.template', 'sv-validator.service.j2') }}"
+    sv_script_templates: "{{ sv_plan.files | map('regex_replace', '^(.*)$', sv_plan.family ~ '/\\1.j2') | list }}"
+    sv_scripts: "{{ dict(sv_plan.files | zip(query('ansible.builtin.template', *sv_script_templates))) }}"
+    # In one expression, as Ansible 2.18 would turn JSON on its own into a dictionary.
+    sv_config_files: "{{ {'config.toml': sv_plan.config, 'node.json': sv_plan.node | to_json(sort_keys=true) ~ '\n'} }}"
     sv_sidecar_files: "{{ sv_sidecar_unit | combine(sv_sidecar_config if sv_plan.sidecar.config is defined else {}) }}"
     sv_sidecar_unit:
       sv-builder.service: "{{ lookup('ansible.builtin.template', 'sv-builder.service.j2') }}"

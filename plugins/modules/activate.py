@@ -26,7 +26,7 @@ author: Point Group Labs (@pointgroup-labs)
 
 try:
     from ansible.module_utils.basic import AnsibleModule
-    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.identity import Unknown, Validator
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.identity import Unknown, validator_of
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.service import as_running
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.solana import (
         VOTES_AHEAD,
@@ -37,7 +37,7 @@ try:
         rpc,
     )
 except ImportError:  # unit tests import the file directly
-    from identity import Unknown, Validator
+    from identity import Unknown, validator_of
 
     from service import as_running
     from solana import VOTES_AHEAD, Refused, RpcError, check_vote_is_idle, point_link, rpc
@@ -90,7 +90,7 @@ def main():
         },
         supports_check_mode=True,
     )
-    validator = Validator(module)
+    validator = validator_of(module)
     if validator.process is None:
         module.fail_json(msg="The validator does not run.")
     node = as_running(module.params, validator.process)
@@ -121,11 +121,8 @@ def main():
             module.fail_json(msg=f"Refused, nothing changed: {refusal}", refusal="not_safe")
         if module.check_mode:
             module.exit_json(changed=True, identity=identity)
-        has_history = os.path.exists(validator.history(node["staked_pubkey"]))
         try:
-            problem = validator.switch(
-                node["staked_keypair"], *([] if has_history else ["--do-not-require-vote-history"])
-            )
+            problem = validator.start_voting(node["staked_keypair"])
         except Unknown as error:
             module.fail_json(msg=f"The validator may or may not vote now, see `make status`: {error}")
         if problem:

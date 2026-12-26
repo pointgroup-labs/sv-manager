@@ -1,0 +1,79 @@
+# https://github.com/firedancer-io/firedancer, a client written in C. It publishes source only, so the host (or
+# sv_build_host) compiles it for its own processor, which takes minutes.
+extends: solana-base
+family: firedancer
+binary: firedancer
+release:
+  default: 26.11.5
+source:
+  git: https://github.com/firedancer-io/firedancer.git
+  commits:
+    26.11.5: 7494543f23f9ec307441fddc3eb5d98a00fd1366
+  packages: [build-essential]
+  native: true
+  output: build
+  programs: [firedancer]
+  build: make -j"$(nproc)" firedancer
+# As in the presets that come with it. The index for the accounts of mainnet takes over 100 GB of memory.
+clusters:
+  testnet: {snapshot_servers: ["http://solana-testnet-rpc.jumpisolated.com:8899"], max_accounts: 200000000}
+  mainnet: {snapshot_servers: ["http://solana-mainnet-rpc.jumpisolated.com:8899"], max_accounts: null}
+min_cores: 24
+new_key: [firedancer, keys, new]
+options:
+  commission_bps: {type: int, min: 0, max: 10000, default: 800}
+tpu_modes:
+  own: {}
+# Every tile has a port of its own. These are places in sv_port_range, which the firewall opens.
+ports: {quic_transactions: 8, repair: 10, repair_server: 11, shred: 3, transactions: 2, votor_client: 5, votor_server: 4}
+# Its failover moves the identity between hosts unseen by sv-manager, which also has to reach the RPC on 127.0.0.1.
+fixed: [failover.enabled, tiles.rpc.enabled, tiles.rpc.rpc_listen_address]
+config:
+  user: "{user}"
+  telemetry: false  # on, it reports to its authors
+  paths:
+    base: "{ledger_dir}"
+    identity_key: "{identity_link}"
+    vote_account: "{vote_account}"
+    snapshots: "{snapshots_dir}"
+    accounts: "{accounts_dir}/accounts.db"
+    vote_history: "{ledger_dir}"
+  log:
+    path: "{log_dir}/validator.log"
+  gossip:
+    entrypoints: "{entrypoints}"
+    port: "{gossip_port}"
+  accounts:
+    max_accounts: "{max_accounts}"
+  snapshots:
+    sources:
+      servers: "{snapshot_servers}"
+      gossip:  # its default takes a snapshot from anybody
+        allow_any: false
+        allow_list: "{known_validators}"
+  consensus:
+    expected_genesis_hash: "{genesis_hash}"
+  tiles:
+    gui:
+      enabled: false  # on, it takes port 80 and up to 100 GB of the ledger disk
+    quic:
+      regular_transaction_listen_port: "{port_transactions}"
+      quic_transaction_listen_port: "{port_quic_transactions}"
+    shred:
+      shred_listen_port: "{port_shred}"
+    repair:
+      repair_client_listen_port: "{port_repair}"
+    rserve:
+      repair_serve_listen_port: "{port_repair_server}"
+    metric:
+      prometheus_listen_port: 7999
+    rpc:
+      enabled: true
+      rpc_listen_address: 127.0.0.1
+      rpc_listen_port: "{rpc_port}"
+  failover:
+    enabled: false
+  development:
+    votor:
+      quic_client_listen_port: "{port_votor_client}"
+      quic_server_listen_port: "{port_votor_server}"

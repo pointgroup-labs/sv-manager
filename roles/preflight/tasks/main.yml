@@ -19,9 +19,9 @@
   loop:
     - ok: "{{ ansible_facts.distribution == 'Ubuntu' and ansible_facts.distribution_version is version('22.04', '>=') }}"
       problem: "Needs Ubuntu 22.04 or newer, found {{ ansible_facts.distribution }} {{ ansible_facts.distribution_version }}."
-    - ok: "{{ ansible_facts.architecture == 'x86_64' or sv_client_url | length > 0 }}"
+    - ok: "{{ ansible_facts.architecture == 'x86_64' or sv_client_url | length > 0 or sv_plan.release.url is none }}"
       problem: "Official releases are x86_64 only, this host is {{ ansible_facts.architecture }}."
-    - ok: "{{ ansible_facts.processor_nproc >= sv_min_cores }}"
+    - ok: "{{ ansible_facts.processor_nproc >= sv_min_cores | int }}"
       problem: "Needs {{ sv_min_cores }} CPU threads, found {{ ansible_facts.processor_nproc }}."
     - ok: "{{ ansible_facts.memtotal_mb >= sv_min_memory_gb * 1000 * 0.95 }}"
       problem: "Needs {{ sv_min_memory_gb }} GB of memory, found {{ (ansible_facts.memtotal_mb / 1000) | round | int }} GB."
@@ -43,9 +43,9 @@
   ansible.builtin.stat:
     path: "{{ sv_release_dir }}"
   register: sv_patched
-  when: sv_plan.release.source is not none
+  when: sv_patches | length > 0
 
 - name: Try the patches on the client's source
   pointgroup.sv_manager.try_patches:
     source: "{{ sv_plan.release.source }}"
-  when: sv_plan.release.source is not none and not sv_patched.stat.exists
+  when: sv_patches | length > 0 and not sv_patched.stat.exists

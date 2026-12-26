@@ -1,0 +1,16 @@
+---
+- name: Read the flags this version accepts
+  ansible.builtin.command: "{{ sv_release_dir }}/bin/{{ sv_plan.binary }} --help"
+  register: sv_help
+  changed_when: false
+  check_mode: false
+
+- name: Check that this version knows every flag
+  ansible.builtin.assert:
+    that: sv_unknown_flags | length == 0
+    fail_msg: "{{ sv_plan.client }} {{ sv_plan.version }} does not accept {{ sv_unknown_flags | join(', ') }}."
+    quiet: true
+  vars:
+    sv_refusal: invalid_settings
+    sv_known_flags: "{{ sv_help.stdout | regex_findall('--[a-z0-9][a-z0-9-]*') | unique }}"
+    sv_unknown_flags: "{{ (sv_plan.argv + (sv_plan.warm_start or {}).get('flags', [])) | select('match', '^--[a-z]') | unique | difference(sv_known_flags) }}"

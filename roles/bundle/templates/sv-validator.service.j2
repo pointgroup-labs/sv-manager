@@ -8,16 +8,21 @@ RequiresMountsFor={{ [sv_ledger_dir, sv_accounts_dir, sv_snapshots_dir] | unique
 StartLimitIntervalSec=0
 
 [Service]
-User={{ sv_user }}
 EnvironmentFile={{ sv_root }}/current/environment
 ExecStart={{ sv_root }}/current/start.sh
+{% if sv_plan.family == 'agave' %}
+User={{ sv_user }}
 # Falls back to SIGTERM when the validator does not answer.
 ExecStop=-{{ sv_root }}/current/stop.sh
+{% else %}
+# Starts as root and drops to {{ sv_user }} by itself. One signal to its first process ends all others.
+KillMode=mixed
+{% endif %}
 TimeoutStopSec=120
 Restart=always
 RestartSec=1
 LimitNOFILE=1000000
-LimitMEMLOCK={{ 'infinity' if sv_plan.xdp else 2000000000 }}
+LimitMEMLOCK={{ 'infinity' if sv_plan.xdp or sv_plan.family == 'firedancer' else 2000000000 }}
 {% if sv_plan.xdp %}
 # The validator drops these once XDP is set up.
 AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW CAP_BPF CAP_PERFMON

@@ -73,6 +73,7 @@
           commit: "{{ sv_exporter.commit }}"
           script: "{{ sv_exporter.build }}"
           artifacts: [target/solana-exporter]
+          packages: []
           patches: []
           free_gb: 2
 

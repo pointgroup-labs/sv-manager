@@ -59,7 +59,7 @@
     state: directory
     owner: "{{ sv_user }}"
     group: "{{ sv_user }}"
-    mode: "0750"
+    mode: "{{ '0700' if item == sv_snapshots_dir else '0750' }}"  # Firedancer refuses any other for snapshots
     follow: false  # the validator's user owns the parents, a link could point anywhere
   loop: "{{ [sv_data_dir, sv_ledger_dir, sv_accounts_dir, sv_snapshots_dir, sv_log_dir] | unique }}"
 
@@ -86,7 +86,7 @@
   ansible.builtin.copy:
     dest: /etc/logrotate.d/sv-manager
     mode: "0644"
-    # The validator reopens its log on SIGUSR1.
+    # Agave reopens its log on SIGUSR1, Firedancer never does.
     content: |
       {{ sv_log_dir }}/validator.log {
         su {{ sv_user }} {{ sv_user }}
@@ -95,10 +95,14 @@
         missingok
         compress
         delaycompress
+      {% if sv_plan.family == 'agave' %}
         postrotate
           pid=$(systemctl show --property MainPID --value sv-validator.service)
           [ "$pid" = 0 ] || kill -USR1 "$pid"
         endscript
+      {% else %}
+        copytruncate
+      {% endif %}
       }
 
 - name: Configure the firewall

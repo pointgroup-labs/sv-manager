@@ -29,3 +29,12 @@ sv_exporter:
     CGO_ENABLED=0 GOTOOLCHAIN=local target/go/bin/go build -trimpath -o target/solana-exporter ./cmd/solana-exporter
     rm -rf target/go "target/$archive"
 sv_exporter_binary: "{{ sv_root }}/releases/solana-exporter-{{ sv_exporter.commit[:12] }}"
+
+sv_firedancer_metrics:
+  - bundle_conn_state
+  - replay_is_caught_up
+  - replay_is_vote_account_inadmissible
+  - replay_last_rewarded_vote_slot
+  - replay_reset_slot
+  - replay_root_slot_distance
+  - votor_highest_final_cert_slot

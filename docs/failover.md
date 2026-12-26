@@ -1,7 +1,8 @@
 # Keep a second server ready
 
 Two servers can stand behind one validator identity: one votes, the other follows the chain unstaked. Then an upgrade
-costs seconds without votes instead of minutes, and a dead server is replaced at once.
+costs seconds without votes instead of minutes, and a dead server is replaced at once. Both must run an Agave-based
+client: `make hotswap` refuses Firedancer for now.
 
 ## Set up the pair
 

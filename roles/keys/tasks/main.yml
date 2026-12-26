@@ -38,7 +38,7 @@
 
 - name: Create the unstaked identity
   ansible.builtin.command:
-    cmd: "{{ sv_release_dir }}/bin/solana-keygen new --silent --no-bip39-passphrase --outfile {{ sv_unstaked_identity }}"
+    argv: "{{ [sv_release_dir ~ '/bin/' ~ sv_plan.new_key[0]] + sv_plan.new_key[1:] + [sv_unstaked_identity] }}"
     creates: "{{ sv_unstaked_identity }}"
   become: true
   become_user: "{{ sv_user }}"

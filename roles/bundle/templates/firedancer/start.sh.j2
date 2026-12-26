@@ -1,0 +1,9 @@
+#!/bin/bash
+# Written by sv-manager. Change the inventory and run `make deploy` instead.
+set -euo pipefail
+here=$(dirname "$(readlink -f "$0")")  # not `current`, which moves
+# Next to the votes of another key it starts only with a file for its own. Empty says that this key never voted.
+runuser -u {{ sv_user }} -- touch {{ (sv_ledger_dir ~ '/vote_history-' ~ sv_unstaked_pubkey ~ '.bin') | quote }}
+# Reserves memory and sets up the network card, which takes root. The validator itself runs as {{ sv_user }}.
+{{ sv_release_dir }}/bin/{{ sv_plan.binary }} configure init all --config "$here/config.toml"
+exec {{ sv_release_dir }}/bin/{{ sv_plan.binary }} run --config "$here/config.toml"

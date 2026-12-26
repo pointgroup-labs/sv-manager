@@ -32,7 +32,7 @@
           {% endif %}
           - install {{ sv_plan.client }} {{ sv_plan.version }} with the builder {{ sv_plan.builder }}
           {% if sv_plan.release.source is not none %}
-          - compile it with the patches {{ sv_plan.release.source.patches | map(attribute='name') | join(', ') }}
+          - compile it{{ ' with the patches ' ~ sv_patches | join(', ') if sv_patches else '' }}
           {% endif %}
           - copy the identity of this host from {{ sv_local_keys_dir }}
           - start the validator, unstaked

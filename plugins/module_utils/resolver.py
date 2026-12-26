@@ -9,21 +9,28 @@ import yaml
 
 try:
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.foreign import NAMES
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.toml import dump, get, merge, render
 except ImportError:  # unit tests import the file directly
+    from toml import dump, get, merge, render
+
     from foreign import NAMES
 
+# Clients of one family start, stop and switch their identity alike. The value is where their settings go.
+FAMILIES = {"agave": "flags", "firedancer": "config"}
+FILES = {"agave": ["start.sh", "stop.sh"], "firedancer": ["start.sh", "leave.sh"]}
 REFERENCE = re.compile(r"\{([a-z_|]+)\}")
 CORES = re.compile(r"\d+(-\d+)?(,\d+(-\d+)?)*")
 ADDRESS = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
 CLIENT_KEYS = {
-    "abstract", "binary", "clusters", "dir", "extends", "flags", "forbidden_flags", "identify", "options",
-    "release", "source", "tpu_modes", "warm_start", "xdp", "xdp_over_bonds",
+    "abstract", "binary", "clusters", "config", "dir", "extends", "family", "fixed", "flags",
+    "forbidden_flags", "identify", "min_cores", "new_key", "options", "ports", "release", "source",
+    "tpu_modes", "warm_start", "xdp", "xdp_over_bonds",
 }  # fmt: skip
 BUILDER_KEYS = {
-    "chrony", "clients", "clusters", "default_client", "dir", "flags", "forbidden_flags", "options",
+    "chrony", "clients", "clusters", "config", "default_client", "dir", "flags", "forbidden_flags", "options",
     "sidecar", "tpu_modes",
 }  # fmt: skip
-SOURCE_KEYS = {"build", "commits", "git", "programs"}
+SOURCE_KEYS = {"build", "commits", "git", "native", "output", "packages", "programs"}
 SIDECAR_KEYS = {"binary", "capabilities", "config", "flags", "source", "start", "stop_post"}
 MERGED_KEYS = ("clusters", "flags", "options", "tpu_modes")
 
@@ -87,7 +94,11 @@ def resolve(node, clients, builders):
     _check_definition("the sidecar of", node["builder"], builder.get("sidecar", {}), SIDECAR_KEYS, ())
     client_name = node.get("client") or builder["default_client"]
     client = _inherit(_pick("client", client_name, clients), clients)
-    _check_definition("client", client_name, client, CLIENT_KEYS, ("binary", "clusters", "flags", "release"))
+    family = client.setdefault("family", "agave")
+    if family not in FAMILIES:
+        raise PlanError([f"client {client_name}: family must be one of: {', '.join(FAMILIES)}"])
+    needed = ("binary", "clusters", FAMILIES[family], "new_key", "release")
+    _check_definition("client", client_name, client, CLIENT_KEYS, needed)
     if client["binary"] not in NAMES:
         raise PlanError([f"client {client_name}: binary must be one of: {', '.join(NAMES)}"])
     cluster = node.get("cluster")
@@ -97,7 +108,7 @@ def resolve(node, clients, builders):
     params.update(client["clusters"][cluster])
     params.update(builder.get("clusters", {}).get(cluster, {}))
     # Agave pins PoH to CPU 0 when no core is given.
-    cores = {"sv_poh_core": int(params.get("poh_core") or 0)}
+    cores = {"sv_poh_core": int(params.get("poh_core") or 0)} if family == "agave" else {}
     for owner, definition, given in (
         ("sv_client_options", client, node.get("client_options")),
         ("sv_builder_options", builder, node.get("builder_options")),
@@ -117,7 +128,8 @@ def resolve(node, clients, builders):
     if problems:
         raise PlanError(problems)
 
-    managed = {**client["flags"], **builder.get("flags", {}), **tpu_flags, **xdp_flags}
+    config = _config(node, client, builder, params, problems) if family == "firedancer" else None
+    managed = {} if config else {**client["flags"], **builder.get("flags", {}), **tpu_flags, **xdp_flags}
     flags = {flag: _render(value, params) for flag, value in managed.items()}
     flags.update(node.get("flags") or {})
     problems.extend(
@@ -137,6 +149,12 @@ def resolve(node, clients, builders):
 
     return {
         "client": client_name,
+        "family": family,
+        "files": FILES[family],
+        "config": dump(config) if config else None,
+        "node": _node(config, params) if config else None,
+        "new_key": client["new_key"],
+        "min_cores": client.get("min_cores", 16),
         "version": release["version"],
         "release": release,
         "binary": client["binary"],
@@ -168,6 +186,14 @@ def _check_node(node, params, client, problems):
     for name in ("rpc_port", "gossip_port"):
         if not 1024 <= int(params[name]) <= 65535:
             problems.append(f"sv_{name} must be 1024..65535, got {params[name]}")
+    if client["family"] == "firedancer":
+        if node.get("flags"):
+            problems.append("sv_flags: this client has no flags, use sv_config")
+        if params.get("poh_core") not in (None, ""):
+            problems.append("sv_poh_core: this client places its own threads, see layout in sv_config")
+        return
+    if node.get("config"):
+        problems.append("sv_config: this client has no configuration file, use sv_flags")
     # Other parts of sv-manager use these values too. The voter may differ from the identity on purpose.
     own = {
         flag: names[0]
@@ -184,6 +210,74 @@ def _check_node(node, params, client, problems):
             )
         elif flag in own:
             problems.append(f"sv_flags: use sv_{own[flag]} instead of {flag}")
+
+
+def _config(node, client, builder, params, problems):
+    """Return the configuration of a client that takes a file, with the operator's `sv_config` on top."""
+    first, last = (int(port) for port in str(params["port_range"]).split("-"))
+    ports = {f"port_{name}": first + place for name, place in client["ports"].items()}
+    used = {**{name: int(params[name]) for name in ("rpc_port", "gossip_port")}, **ports}
+    if max(ports.values()) > last:
+        problems.append(f"sv_port_range: this client needs {max(client['ports'].values()) + 1} ports")
+    for name in ("rpc_port", "gossip_port"):
+        if used[name] in ports.values():
+            problems.append(f"sv_{name}: this client uses port {used[name]} of sv_port_range itself")
+    template = merge(client["config"], builder.get("config", {}))
+    config = render(template, lambda value: _render(value, {**params, **used, "user": node["user"]}))
+
+    given = node.get("config") or {}
+    owners = {**dict.fromkeys(ports, "port_range"), **{name: name for name in (*node["params"], "user")}}
+    for path, value in _leaves(client["config"]):
+        names = REFERENCE.findall(value) if isinstance(value, str) else []
+        if not names or names[0] not in owners or not _touches(given, path):
+            continue
+        if names[0] == "identity_link":
+            problems.append(f"sv_config: {'.'.join(path)} is managed by sv-manager")
+        else:
+            problems.append(f"sv_config: use sv_{owners[names[0]]} instead of {'.'.join(path)}")
+    problems.extend(
+        f"sv_config: {setting} cannot be changed, sv-manager relies on it"
+        for setting in client.get("fixed", [])
+        if _touches(given, setting.split("."))
+    )
+    try:
+        config = merge(config, given)
+        dump(config)
+    except ValueError as error:
+        problems.append(f"sv_config: {error}")
+    return config
+
+
+def _leaves(tree, path=()):
+    for name, value in tree.items():
+        if isinstance(value, dict):
+            yield from _leaves(value, (*path, name))
+        else:
+            yield (*path, name), value
+
+
+def _touches(given, path):
+    """Say whether `given` sets the value at `path` or replaces one of the tables around it."""
+    for name in path:
+        if not isinstance(given, dict):
+            return True
+        if name not in given:
+            return False
+        given = given[name]
+    return True
+
+
+def _node(config, params):
+    """What the host asks a running validator's command line for, where that names only a file."""
+    return {
+        "identity": params["identity_link"],
+        "ledger": params["ledger_dir"],
+        "log": config["log"]["path"],
+        "rpc_port": int(params["rpc_port"]),
+        "vote_account": params["vote_account"],
+        # It always votes with its identity, too.
+        "voters": [params["staked_identity"], *(get(config, "paths.authorized_voter_paths") or [])],
+    }
 
 
 def _warm_start(client, flags):
@@ -307,10 +401,12 @@ def _check_environment(environment, problems):
 
 
 def _release(node, name, client, builder, problems):
-    spec = client["release"]
+    """Describe where the programs come from: an archive, its source, or an archive with patched programs."""
+    spec, commits = client["release"], client.get("source", {}).get("commits", {})
     version = str(node.get("client_version") or spec["default"])
-    known = spec["tested"].get(version)
-    checksum = node.get("client_sha256") or known
+    url = node.get("client_url") or spec.get("url")
+    tested = spec.get("tested", {}) if url else commits
+    checksum = (node.get("client_sha256") or tested.get(version)) if url else None
     wanted = builder["clients"].get(name)
     if wanted is None:
         problems.append(
@@ -319,27 +415,29 @@ def _release(node, name, client, builder, problems):
         )
     elif not version_matches(version, wanted):
         problems.append(f"builder {node['builder']} needs {name} {wanted}, got {version}")
-    if known is None and not node.get("allow_untested"):
+    if version not in tested and not node.get("allow_untested"):
         problems.append(
             f"{name} {version} is not tested, set sv_allow_untested: true to use it "
-            f"(tested: {', '.join(spec['tested'])})"
+            f"(tested: {', '.join(tested) or 'none'})"
         )
-    if not checksum:
+    if url and not checksum:
         problems.append(f"{name} {version} needs sv_client_sha256, the sha256 of its archive")
-    url = (node.get("client_url") or spec["url"]).replace("{version}", version)
+    if node.get("client_sha256") and not url:
+        problems.append(f"sv_client_sha256: {name} is compiled from source, there is no archive to check")
     release = {
         "version": version,
-        "url": url,
+        "url": url and url.replace("{version}", version),
         "sha256": checksum,
         "id": (checksum or "")[:12],
         "source": None,
     }
-    if node.get("patches"):
+    if node.get("patches") or not url:
         release["source"] = source = _source(node, name, client, version, problems)
+        patches = node.get("patches") or []
         # Another archive, commit, build or patch is another release, so it gets a directory of its own.
-        parts = [checksum, source, [[p["name"], p["sha256"]] for p in node["patches"]]]
+        parts = [checksum, source, [[p["name"], p["sha256"]] for p in patches]]
         release["id"] = hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()[:12]
-        release["source"] = {**source, "patches": node["patches"]}
+        release["source"] = {"output": "target/release", **source, "patches": patches}
     return release
 
 
@@ -354,10 +452,8 @@ def _source(node, name, client, version, problems):
         problems.append(f"sv_client_commit: {name} {version} is {known}, remove the setting")
     commit = str(known or given or "")
     if not re.fullmatch("[0-9a-f]{40}", commit):
-        problems.append(
-            f"sv_patches: {name} {version} needs sv_client_commit, the full commit of its release tag"
-        )
-    return {"git": source["git"], "commit": commit, "build": source["build"], "programs": source["programs"]}
+        problems.append(f"{name} {version} needs sv_client_commit, the full commit of its release tag")
+    return {**{key: value for key, value in source.items() if key != "commits"}, "commit": commit}
 
 
 def _tpu(node, client, builder, params, problems):

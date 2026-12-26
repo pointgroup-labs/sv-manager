@@ -83,6 +83,8 @@ class Rpc(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         method = asked["method"]
+        if method in globals().get("MISSING", ()):
+            return self.send_error(501)
         poor = pathlib.Path("/tmp/poor").exists()
         slot = int(time.time() * 3)
         identity = running.read_text()

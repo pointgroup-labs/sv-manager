@@ -38,6 +38,7 @@ try:
         UNITS,
         VALIDATOR,
         as_running,
+        exits_by_command,
         process_of,
         run_as_owner,
         sync_sidecar,
@@ -127,6 +128,14 @@ def main():
     node = as_running(node, old)
     if any(p["unit"] != source for p in processes()):
         module.fail_json(msg="Nothing changed: another validator runs on this host.")
+    # It may be down, and is still the client that voted last.
+    ours = source == VALIDATOR and os.path.exists(f"{node['root']}/current/leave.sh")
+    if ours or (old and not exits_by_command(old)):
+        module.fail_json(
+            msg=f"Nothing changed: {source} is Firedancer. Return to an Agave-based client first, "
+            "with `make deploy` and `make restart`.",
+            refusal="unsuitable_host",
+        )
     try:
         running = rpc(node["local_rpc"], "getIdentity")["identity"] if old else None
     except RpcError as error:

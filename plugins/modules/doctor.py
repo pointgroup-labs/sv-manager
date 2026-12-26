@@ -23,7 +23,7 @@ author: Point Group Labs (@pointgroup-labs)
 
 try:
     from ansible.module_utils.basic import AnsibleModule
-    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.foreign import parse, pubkey
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.foreign import pubkey
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.nvme import (
         controllers,
         health,
@@ -34,13 +34,14 @@ try:
         VALIDATOR,
         as_running,
         process_of,
+        settings,
     )
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.solana import RpcError, rpc
 except ImportError:  # unit tests import the file directly
     from nvme import controllers, health, read_log
 
-    from foreign import parse, pubkey
-    from service import SIDECAR, VALIDATOR, as_running, process_of
+    from foreign import pubkey
+    from service import SIDECAR, VALIDATOR, as_running, process_of, settings
     from solana import RpcError, rpc
 
 SOL = 10**9
@@ -295,8 +296,7 @@ def main():
         return pubkey(module.params["staked_identity"])
 
     def keys():
-        flags = parse(process["argv"]) if process else {}
-        voters = {pubkey(key) for key in flags.get("--authorized-voter") or []} or {staked()}
+        voters = {pubkey(key) for key in (settings(process)["voters"] if process else [])} or {staked()}
         return check_keys(vote()[1], epoch(), staked(), voters)
 
     def admission():

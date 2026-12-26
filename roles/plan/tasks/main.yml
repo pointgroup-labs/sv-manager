@@ -28,6 +28,7 @@
       allow_untested: "{{ sv_allow_untested | bool }}"
       tpu: "{{ sv_tpu }}"
       flags: "{{ sv_flags }}"
+      config: "{{ sv_config }}"
       xdp: "{{ sv_xdp }}"
       environment: "{{ sv_environment_names }}"
       params:

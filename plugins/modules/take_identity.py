@@ -19,7 +19,7 @@ author: Point Group Labs (@pointgroup-labs)
 try:
     from ansible.module_utils.basic import AnsibleModule
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.foreign import pubkey
-    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.identity import Unknown, Validator
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.identity import Unknown, validator_of
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.service import as_running
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.solana import (
         VOTES_AHEAD,
@@ -66,7 +66,7 @@ def main():
             "watch_seconds": {"type": "int", "default": 60},
         }
     )
-    identity, votes, validator = module.params["identity"], module.params["votes"], Validator(module)
+    identity, votes, validator = module.params["identity"], module.params["votes"], validator_of(module)
     if validator.process is None or pubkey(validator.staked) != identity:
         module.fail_json(msg=f"No validator with the key of {identity} runs here.", took=False)
     node = as_running({}, validator.process)

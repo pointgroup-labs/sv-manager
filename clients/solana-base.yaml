@@ -1,0 +1,34 @@
+# What every client needs to know about the clusters. Not a client on its own.
+abstract: true
+clusters:
+  testnet:
+    genesis_hash: 4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY
+    tip_payment_program: GJHtFqM9agxPmkeKjHny6qiRKrXZALvvFGiKf11QE7hy
+    tip_distribution_program: DzvGET57TAgEDxvm3ERUM4GNcsAJdqjDLCne9sdfY4wf
+    merkle_root_authority: 7T4inmPmtNBX3MhLwJ9hFsSMnGJYYkKioVABSNTWVRuS
+    entrypoints:
+      - entrypoint.testnet.solana.com:8001
+      - entrypoint2.testnet.solana.com:8001
+      - entrypoint3.testnet.solana.com:8001
+    known_validators:
+      - 5D1fNXzvv5NjV1ysLjirC4WY92RNsVH18vjmcszZd8on
+      - dDzy5SR3AXdYWVqbDEkVFdvSPCtS9ihF5kJkHCtXoFs
+      - Ft5fbkqNa76vnsjYNwjDZUXoTWpP7VYm3mtsaQckQADN
+      - eoKpUABi59aT4rR9HGS3LcMecfut9x7zJyodWWP43YQ
+      - 9QxCLckBiJc783jnMvXZubK4wH86Eqqvashtrwvcsgkv
+  mainnet:
+    genesis_hash: 5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d
+    tip_payment_program: T1pyyaTNZsKv2WcRAB8oVnk93mLJw2XzjtVYqCsaHqt
+    tip_distribution_program: 4R3gSG8BpU4t19KYj8CfnbtRpnT8gtk4dvTHxVRwc2r7
+    merkle_root_authority: 8F4jGUmxF36vQ6yabnsxX6AQVXdKBhs8kGSUuRKSg8Xt
+    entrypoints:
+      - entrypoint.mainnet-beta.solana.com:8001
+      - entrypoint2.mainnet-beta.solana.com:8001
+      - entrypoint3.mainnet-beta.solana.com:8001
+      - entrypoint4.mainnet-beta.solana.com:8001
+      - entrypoint5.mainnet-beta.solana.com:8001
+    known_validators:
+      - 7Np41oeYqPefeNQEHSv1UDhYrehxin3NStELsSKCT4K2
+      - GdnSyH3YtwcxFvQrVVJMm1JhTS4QVX7MFsX56uJLUfiZ
+      - DE1bawNcRJB9rVm3buyMVfr8mBEoyyu73NBovf2oXJsJ
+      - CakcnaRDHka2gXyfbEd2d3xsvkJkqsLw2akB3zsN1D2S

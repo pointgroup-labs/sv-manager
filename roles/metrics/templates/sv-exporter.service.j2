@@ -5,7 +5,7 @@ After=sv-validator.service
 StartLimitIntervalSec=0
 
 [Service]
-ExecStart={{ sv_exporter_binary }} -rpc-url http://127.0.0.1:{{ sv_rpc_port }} -slot-pace 10 -listen-address {{ sv_exporter_address }} -votekey {{ sv_vote_account }} -active-identity {{ sv_staked_pubkey }}
+ExecStart={{ sv_exporter_binary }} -rpc-url {{ sv_cluster_rpc if sv_plan.family == 'firedancer' else 'http://127.0.0.1:' ~ sv_rpc_port }} -slot-pace 10 -listen-address {{ sv_exporter_address }} -votekey {{ sv_vote_account }} -active-identity {{ sv_staked_pubkey }}
 # Its log grows by several lines a second.
 StandardOutput=null
 {% include 'sandbox.j2' %}

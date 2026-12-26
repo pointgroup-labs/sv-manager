@@ -134,12 +134,30 @@ sv_environment: {RUST_LOG: info}       # values never show up in the output
 | `jito` | [Jito-Solana](https://github.com/jito-foundation/jito-solana) |
 | `allnodes-jito` | [Allnodes' fork of it](https://github.com/allnodes/solana-jito) |
 | `allnodes-harmonic` | [Allnodes' fork of Harmonic Salsa](https://github.com/allnodes/solana-harmonic-jito), used by the builder `harmonic` |
+| `firedancer` | [Firedancer](https://github.com/firedancer-io/firedancer), with the builders `native` and `jito`. Not yet tried on a real server |
 
 The Allnodes clients connect to servers of Allnodes, which can change some of their settings while
 they run.
 
 `sv_flags` adds or overrides any validator flag. `make deploy` refuses flags the installed version does
-not know. `sv_patches` runs the client with [your own patches](docs/patches.md). All variables are listed in [`roles/*/meta/argument_specs.yml`](roles).
+not know. So a new flag of a client works on the day it appears. `sv_patches` runs the client with [your own patches](docs/patches.md). All variables are listed in [`roles/*/meta/argument_specs.yml`](roles).
+
+### Firedancer
+
+```yaml
+sv_client: firedancer
+sv_config: {layout: {verify_tile_count: 6}}  # any setting of its configuration file, nested as there
+```
+
+`make deploy` compiles it for the processor of the host, which takes minutes, and lets it check the configuration. It needs
+24 CPU threads, 256 GB of memory and nothing else on the server. It always starts from a snapshot, so a restart takes
+longer than with Agave.
+
+- `make hotswap` and `make migrate` refuse it for now. To move the identity, stop one validator and run `make activate` for the
+  other.
+- To change a voting host from Agave to Firedancer or back: `make deploy` and `make restart` with `sv_resume_staked: false`,
+  then `make activate`. Nobody votes in between. If a restart cannot reserve memory in pieces of 1 GB, reboot the server.
+- Its telemetry is off. `sv_config: {telemetry: true}` sends its authors reports about how it runs.
 
 ## More
 

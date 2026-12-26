@@ -32,11 +32,13 @@ author: Point Group Labs (@pointgroup-labs)
 
 try:
     from ansible.module_utils.basic import AnsibleModule
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.identity import Firedancer, Unknown
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.service import (
         SIDECAR,
         UNITS,
         VALIDATOR,
         as_running,
+        exits_by_command,
         goes_back,
         process_of,
         run_as_owner,
@@ -108,17 +110,35 @@ def main():
     previous = os.readlink(current) if os.path.islink(current) else None
     boots_staked = os.path.realpath(node["identity_link"]) == os.path.realpath(node["staked_keypair"])
     old_pid, old = pid(), process_of(VALIDATOR)
+    leave = f"{node['root']}/{previous}/leave.sh"
+    leaves = os.path.exists(leave)
+    changes_family = previous is not None and leaves != os.path.exists(f"{staged}/leave.sh")
     node = as_running(node, old)
 
+    silent = False
     try:
         running = rpc(node["local_rpc"], "getIdentity")["identity"] if old else None
     except RpcError as error:
-        if not error.refused:
+        silent = not error.refused
+        if silent and exits_by_command(old):
             module.fail_json(msg=f"Nothing changed: the validator runs but does not answer: {error}")
         running = None  # still loading, or crash-looping: it neither votes nor leads
 
+    def may_vote():
+        """Firedancer answers no connection while it loads, but it may also hang while it votes."""
+        try:
+            return silent and Firedancer(module, old).identity() == node["staked_pubkey"]
+        except Unknown:
+            return True
+
     try:
-        if running is None and boots_staked:
+        if changes_family and boots_staked:
+            raise Refused(
+                "the staged client is of another kind, and nothing proves that it can go on with votes of "
+                "the current one. Run `make deploy` with `sv_resume_staked: false` and `make restart`, then "
+                "`make activate` once it has caught up. Nobody votes in between; a second server avoids that"
+            )
+        if running is None and (boots_staked or may_vote()):
             check_vote_is_idle(node, node["staked_pubkey"])
         elif running and boots_staked and running != node["staked_pubkey"]:
             raise Refused(
@@ -137,7 +157,7 @@ def main():
             ready=ready,
             reason=reason,
             wait_seconds=seconds,
-            diff=[change for change in map(compare, ("start.sh", "builder.conf")) if change],
+            diff=[change for change in map(compare, ("start.sh", "config.toml", "builder.conf")) if change],
             warning=goes_back(old, f"{node['root']}/{target}") if running else "",
         )
 
@@ -149,10 +169,17 @@ def main():
     install_unit()
 
     stopped_at = time.time() if running else 0
-    if running is None:
+    if running is None or not exits_by_command(old):
+        if changes_family and leaves:
+            systemctl("stop", VALIDATOR)
+            code, output, error = module.run_command([leave])
+            if code != 0:
+                module.warn(f"The old client left settings of the kernel behind: {error.strip()[-500:]}")
         code, output, error = module.run_command(["systemctl", "restart", VALIDATOR])
         if code != 0:
             step_back()
+            if running:
+                systemctl("start", VALIDATOR, check=False)
             module.fail_json(
                 msg=f"systemd could not start the validator, settings put back: {error or output}"
             )

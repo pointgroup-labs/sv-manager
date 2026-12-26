@@ -34,3 +34,19 @@ def test_the_rest_of_the_file_stays():
     }
     assert yaml.safe_load(new)["source"] == {"commits": {"4.5.2": "dd", "4.5.1": "cc"}}
     assert new.startswith("# note\n") and new.endswith("options: {}\n")
+
+
+def test_a_client_without_an_archive():
+    releases = [
+        release("v26.12.1", prerelease=True),
+        release("v26.11.5"),
+        release("v26.11.4"),
+        release("v0.9-x"),
+    ]
+    assert newest(releases, None) == ("26.11.5", None, "v26.11.5")
+    text = "release:\n  default: 26.11.4\nsource:\n  commits:\n    26.11.4: cc\n"
+    new = yaml.safe_load(add(text, "26.11.5", None, "dd"))
+    assert new == {
+        "release": {"default": "26.11.5"},
+        "source": {"commits": {"26.11.5": "dd", "26.11.4": "cc"}},
+    }

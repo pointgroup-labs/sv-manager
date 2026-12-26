@@ -5,6 +5,7 @@ from pair import Problem, choose_source
 HERE = {
     "identity": "U1",
     "runs": True,
+    "hands_over": True,
     "boots_staked": False,
     "voters": ["S"],
     "staked": "S",
@@ -19,6 +20,14 @@ IDLE = {**THERE, "identity": "U3", "unstaked": "U3"}
 def choose(here=HERE, others=None, staked_boot=()):
     others = others or {"b": THERE}
     return choose_source("a", here, others, "V", {host: host in staked_boot for host in ("a", *others)})
+
+
+@pytest.mark.parametrize("host", ["a", "b"])
+def test_a_client_that_cannot_hand_over_is_refused(host):
+    here, there = ({**one, "hands_over": name != host} for name, one in (("a", HERE), ("b", THERE)))
+    with pytest.raises(Problem, match=f"client on {host} cannot hand .* `make activate` for a") as error:
+        choose(here, {"b": there})
+    assert error.value.refusal == "unsuitable_host"
 
 
 def test_the_voting_host_is_found():

@@ -1,5 +1,6 @@
 ---
-# Input: sv_build with id, name, git, commit, script, artifacts, patches (path and sha256 of each) and free_gb.
+# Input: sv_build with id, name, git, commit, script, artifacts, packages, patches (path and sha256 of each), free_gb
+# and native, true if the programs run only on the processor that compiled them.
 # Leaves the artifacts in {{ sv_built_dir }} on this host.
 - name: Name the directories
   ansible.builtin.set_fact:
@@ -12,27 +13,31 @@
   delegate_to: "{{ sv_build_on }}"
   block:
     - name: Read the architecture and C library of the build host
-      ansible.builtin.shell: uname -m; getconf GNU_LIBC_VERSION
-      register: sv_build_libc
+      ansible.builtin.shell: &machine uname -m; getconf GNU_LIBC_VERSION; grep -m1 '^model name' /proc/cpuinfo || true
+      register: sv_build_machine
       changed_when: false
 
     - name: Read the same of this host
-      ansible.builtin.shell: uname -m; getconf GNU_LIBC_VERSION
-      register: sv_libc
+      ansible.builtin.shell: *machine
+      register: sv_machine
       changed_when: false
       delegate_to: "{{ inventory_hostname }}"
 
     - name: Require a build host whose programs run here
       ansible.builtin.assert:
         that:
-          - sv_build_libc.stdout_lines[0] == sv_libc.stdout_lines[0]
-          - sv_build_libc.stdout.split() | last is version(sv_libc.stdout.split() | last, '<=')
+          - sv_there[0] == sv_here[0]
+          - sv_there[1].split() | last is version(sv_here[1].split() | last, '<=')
+          - not sv_build.native | default(false) or sv_there[2:] == sv_here[2:]
         fail_msg: >-
-          What {{ sv_build_on }} compiles would not start here: it has {{ sv_build_libc.stdout_lines | join(', ') }}, this host
-          {{ sv_libc.stdout_lines | join(', ') }}. Choose a sv_build_host with the same architecture and the same Ubuntu or
-          an older one.
+          What {{ sv_build_on }} compiles would not start here: it has {{ sv_there | join(', ') }}, this host {{ sv_here | join(', ') }}.
+          Choose a sv_build_host with the same architecture{{ ', the same processor' if sv_build.native | default(false) else '' }}
+          and the same Ubuntu or an older one.
         quiet: true
-      vars: {sv_refusal: invalid_settings}
+      vars:
+        sv_refusal: invalid_settings
+        sv_there: "{{ sv_build_machine.stdout_lines }}"
+        sv_here: "{{ sv_machine.stdout_lines }}"
 
     - name: Create the build user
       ansible.builtin.user:
@@ -43,7 +48,7 @@
 
     - name: Install the build packages
       ansible.builtin.apt:
-        name: "{{ ['ca-certificates', 'curl', 'git'] + (sv_build_packages if sv_build.script is search('cargo') else []) }}"
+        name: "{{ ['ca-certificates', 'curl', 'git'] + sv_build.packages }}"
         update_cache: true
         cache_valid_time: 3600
       environment:

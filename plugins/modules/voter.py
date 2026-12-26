@@ -17,7 +17,7 @@ author: Point Group Labs (@pointgroup-labs)
 try:
     from ansible.module_utils.basic import AnsibleModule
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.foreign import pubkey
-    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.identity import Unknown, Validator
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.identity import Unknown, validator_of
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.service import (
         as_running,
         release_version,
@@ -40,12 +40,13 @@ def main():
         },
         supports_check_mode=True,
     )
-    validator = Validator(module)
+    validator = validator_of(module)
     link = module.params["identity_link"]
     found = {
         "machine": pathlib.Path("/etc/machine-id").read_text().strip(),
         "runs": validator.process is not None,
         "identity": None,
+        "hands_over": validator.hands_over,
         "boots_staked": os.path.realpath(link) == os.path.realpath(f"{os.path.dirname(link)}/staked.json"),
     }
 

@@ -22,8 +22,14 @@ def key(version):
 def newest(releases, url):
     """Return `(version, sha256, tag)` of the newest stable release that has the archive of `url`, or None.
 
-    Forks do not mark their release candidates, so the tag decides.
+    Without `url` the client is compiled from source, and every stable release counts. Forks do not mark their
+    release candidates, so the tag decides.
     """
+    if url is None:
+        tags = [r["tag_name"] for r in releases if not r["draft"] and not r["prerelease"]]
+        versions = [tag.removeprefix("v") for tag in tags if re.fullmatch(r"v\d+\.\d+\.\d+", tag)]
+        version = max(versions, key=key, default=None)
+        return version and (version, None, f"v{version}")
     tag, archive = (
         re.escape(part).replace(r"\{version\}", r"(\d+\.\d+\.\d+)") for part in url.split("/")[-2:]
     )
@@ -44,7 +50,9 @@ def newest(releases, url):
 def add(text, version, sha256, commit):
     """Return the client file with this version as the default and first in the tested list."""
     text, defaults = re.subn(r"(?m)^  default: .*$", f"  default: {version}", text)
-    text, lists = re.subn(r"(?m)^  tested:$", f"  tested:\n    {version}: {sha256}", text)
+    lists = 1
+    if sha256:
+        text, lists = re.subn(r"(?m)^  tested:$", f"  tested:\n    {version}: {sha256}", text)
     text, commits = re.subn(r"(?m)^  commits:$", f"  commits:\n    {version}: {commit}", text)
     if (defaults, lists, commits) != (1, 1, 1):
         raise ValueError("the client file needs one `default`, one `tested` and one `commits`")
@@ -58,12 +66,12 @@ def ask(path):
 def main():
     path = CLIENTS / f"{sys.argv[1]}.yaml"
     text = path.read_text()
-    release = yaml.safe_load(text)["release"]
-    repository = re.match(r"https://github\.com/([^/]+/[^/]+)/releases/", release["url"])[1]
-    found = newest(ask(f"repos/{repository}/releases?per_page=50"), release["url"])
+    client = yaml.safe_load(text)
+    repository = re.fullmatch(r"https://github\.com/([^/]+/[^/]+)\.git", client["source"]["git"])[1]
+    found = newest(ask(f"repos/{repository}/releases?per_page=50"), client["release"].get("url"))
     if found is None:
         sys.exit(f"{repository} has no stable release with this archive; did its name change?")
-    if key(found[0]) > max(map(key, release["tested"])):
+    if key(found[0]) > max(map(key, client["source"]["commits"])):
         commit = ask(f"repos/{repository}/commits/{found[2]}")["sha"]
         path.write_text(add(text, *found[:2], commit))
         print(found[0])

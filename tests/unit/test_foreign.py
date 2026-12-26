@@ -180,11 +180,12 @@ def test_pubkey(tmp_path):
     assert pubkey("SomeAddress") == "SomeAddress"
 
 
-def process(root, pid, words, group):
+def process(root, pid, words, group, parent=0):
     directory = root / str(pid)
     directory.mkdir()
     (directory / "cmdline").write_text("\0".join(words) + "\0")
     (directory / "cgroup").write_text(f"0::/system.slice/{group}\n")
+    (directory / "stat").write_text(f"{pid} (a) b) c) S {parent} 1 1")
 
 
 def test_processes_skips_clients_of_the_validator(tmp_path):
@@ -192,6 +193,14 @@ def test_processes_skips_clients_of_the_validator(tmp_path):
     process(tmp_path, 2, ["agave-validator", "--ledger", "l", "exit"], "ssh.service")
     process(tmp_path, 3, ["bash", "-c", "agave-validator --identity k"], "ssh.service")
     assert [(p["pid"], p["unit"]) for p in processes(tmp_path)] == [(1, "solana-validator.service")]
+
+
+def test_firedancer_is_one_validator(tmp_path):
+    run = ["/r/firedancer", "run", "--config", "/b/config.toml"]
+    process(tmp_path, 8, run, "sv-validator.service", parent=7)
+    process(tmp_path, 7, run, "sv-validator.service", parent=1)
+    process(tmp_path, 9, ["/r/firedancer", "run1", "gossip"], "sv-validator.service", parent=8)
+    assert [p["pid"] for p in processes(tmp_path)] == [7]
 
 
 def test_units_looks_into_start_scripts(tmp_path):

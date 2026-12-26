@@ -19,21 +19,27 @@ groups:
           summary: "Vote account {{ $labels.votekey }} does not vote"
           description: Run `make doctor`. If the server is lost, `make activate` on the second one takes over.
       - alert: ValidatorSilent
-        expr: up{job="solana-exporter"} == 0
+        expr: up{job=~"solana-exporter|firedancer"} == 0
         for: 10m
         labels: {severity: critical}
         annotations:
           summary: "{{ $labels.validator }}: the validator does not answer"
           description: It is down or still starting. `make doctor` says which; so does the log of sv-validator.service.
       - alert: ValidatorStuck
-        expr: changes(solana_node_slot_height[5m]) == 0
+        # Firedancer has names of its own, and tells them while it still loads its snapshot.
+        expr: >-
+          changes(solana_node_slot_height[5m]) == 0
+          or (changes(replay_reset_slot[5m]) == 0 and replay_is_caught_up == 1)
         for: 2m
         labels: {severity: critical}
         annotations:
           summary: "{{ $labels.validator }}: no new slot for five minutes"
           description: The validator answers, but does not follow the cluster.
       - alert: ValidatorBehind
-        expr: solana_node_num_slots_behind > 128
+        # Other validators' certificates arrive also while Firedancer has not caught up.
+        expr: >-
+          (solana_node_num_slots_behind or max by (cluster, validator) (votor_highest_final_cert_slot)
+          - max by (cluster, validator) (replay_reset_slot)) > 128
         for: 5m
         labels: {severity: warning}
         annotations:

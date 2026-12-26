@@ -17,6 +17,7 @@ A builder file can hold:
 | `clusters` | Values that differ between testnet and mainnet |
 | `flags` | Validator flags; `"{name}"` takes an option or cluster value, `true` is a bare flag |
 | `chrony` | Time settings the builder asks for, a file that replaces `/etc/chrony/chrony.conf` (a backup is kept) |
+| `config` | The same for clients with a configuration file, such as Firedancer: nested settings as in that file |
 | `forbidden_flags` | Flags that must not be set with this builder |
 | `tpu_modes` | Allowed values of `sv_tpu.mode` |
 | `sidecar` | The process to run next to the validator: `source` to build or `binary` in the client's release, `config`, `flags`, `capabilities`, `start` and `stop_post` commands |
@@ -30,8 +31,13 @@ A client file holds `options`, `clusters`, `flags` and `forbidden_flags` in the 
 | Key | Meaning |
 |---|---|
 | `release` | `url` of the archive, `default` version, and `tested` versions with their sha256 |
-| `source` | Only for `sv_patches`: the `git` repository, the `commits` of the tested versions, the `build` script and the `programs` in `target/release` that replace the official ones |
+| `source` | The `git` repository, the `commits` of the tested versions, the `build` script and the `programs` it leaves in `output` (`target/release`). A client without `release.url` is always compiled; others only with `sv_patches`. `packages` are what the build needs, and `native` says that the result runs only on the same processor |
 | `binary` | Name of the validator program |
+| `family` | `agave` (default) or `firedancer`: how the client starts, stops and switches its identity |
+| `config`, `ports` | For the family `firedancer`: its configuration, and the place of each port in `sv_port_range` |
+| `fixed` | Settings in `config` that `sv_config` must not change, such as `failover.enabled` |
+| `new_key` | The command that creates a keypair, without the path |
+| `min_cores` | CPU threads it needs, 16 if not given |
 | `extends` | The client it is based on |
 | `abstract` | `true` for a file that only others extend |
 | `tpu_modes` | For each value of `sv_tpu.mode`, the settings it `needs` and its `flags` |

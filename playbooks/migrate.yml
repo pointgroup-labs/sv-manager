@@ -12,6 +12,15 @@
   roles:
     - plan
   tasks:
+    - name: Require a client that can go on with the votes of the old one
+      ansible.builtin.assert:
+        that: sv_plan.family == 'agave'
+        fail_msg: >-
+          `make migrate` cannot switch to {{ sv_plan.client }} in the same step. Migrate with an Agave-based sv_client first, then
+          change it with `make deploy` and `make restart`.
+        quiet: true
+      vars: {sv_refusal: invalid_settings}
+
     - name: Look for an earlier migration
       ansible.builtin.stat:
         path: "{{ sv_root }}/migrated-from.json"

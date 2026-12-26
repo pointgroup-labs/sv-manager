@@ -69,7 +69,7 @@ def test_the_past_of_this_host_is_no_other_node():
 @pytest.mark.parametrize(
     "changes, reason",
     [
-        ({"votes": [500, 540]}, "is voting on another node"),
+        ({"votes": [500, 540]}, "is voting right now"),
         ({"peers": [{"pubkey": "Staked", "gossip": "2.2.2.2:8001"}]}, "2.2.2.2:8001"),
         ({"slots": [1000, 1003]}, "not advancing"),
         ({"owner": "Someone"}, "belongs to identity Someone"),

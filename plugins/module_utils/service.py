@@ -1,5 +1,6 @@
 """Act on a validator's systemd units and on the process behind them."""
 
+import json
 import os
 import pathlib
 import pwd
@@ -25,21 +26,45 @@ def process_of(unit):
     return next((process for process in processes() if process["unit"] == unit), None)
 
 
+def settings(process):
+    """Return what a validator was started with. A setting that nobody made is None."""
+    flags = parse(process["argv"])
+    if flags.get("--config"):  # Firedancer; Python 3.10 cannot read TOML, so the bundle has the same as JSON
+        return json.loads(pathlib.Path(flags["--config"][0]).with_name("node.json").read_text())
+
+    def first(flag):
+        return (flags.get(flag) or [None])[0]
+
+    return {
+        "identity": first("--identity"),
+        "ledger": first("--ledger"),
+        "log": first("--log"),
+        "rpc_port": first("--rpc-port"),
+        "vote_account": first("--vote-account"),
+        "voters": flags.get("--authorized-voter", []),
+    }
+
+
 def as_running(node, process):
     """Return `node` with what the process uses; the inventory may have changed since.
 
     `vote_account` stays the one of the inventory, `votes_for` is the one of the process.
     """
-    flags = parse(process["argv"]) if process else {}
+    running = settings(process) if process else {}
     node = dict(node)
-    if flags.get("--rpc-port"):
-        node["local_rpc"] = f"http://127.0.0.1:{flags['--rpc-port'][0]}"
-    if flags.get("--ledger"):
-        node["ledger"] = flags["--ledger"][0]
+    if running.get("rpc_port"):
+        node["local_rpc"] = f"http://127.0.0.1:{running['rpc_port']}"
+    if running.get("ledger"):
+        node["ledger"] = running["ledger"]
     node["votes_for"] = (
-        pubkey(flags["--vote-account"][0]) if flags.get("--vote-account") else node.get("vote_account")
+        pubkey(running["vote_account"]) if running.get("vote_account") else node.get("vote_account")
     )
     return node
+
+
+def exits_by_command(process):
+    """Say whether the validator saves its state and ends when `exit` asks it to, as Agave does."""
+    return os.path.basename(process["program"]) != "firedancer"
 
 
 def release_version(text):
@@ -62,6 +87,8 @@ def installed(bundle):
 
 def goes_back(process, bundle):
     """Say so if `bundle` starts an older release line, which may not read the newer saved state."""
+    if not exits_by_command(process) or pathlib.Path(bundle, "config.toml").exists():
+        return ""  # Firedancer saves no state
     old = release_version(process["program"]) or release_version(" ".join(process["argv"]))
     new = release_version(pathlib.Path(bundle, "start.sh").read_text())
     if old and new and [int(n) for n in new.split(".")[:2]] < [int(n) for n in old.split(".")[:2]]:

@@ -1,0 +1,25 @@
+---
+# `mem` only prints how much memory the configuration needs, but reads all of it first. It takes no pipe.
+- name: Let the client read its configuration
+  ansible.builtin.shell:
+    cmd: |
+      file=$(mktemp) && trap 'rm -f "$file"' EXIT
+      cat > "$file"
+      {{ sv_release_dir }}/bin/{{ sv_plan.binary }} mem --config "$file" 2>&1
+    stdin: "{{ sv_plan.config | replace(sv_plan.node.log | to_json, '/dev/null' | to_json) }}"
+    executable: /bin/bash
+  become: true
+  become_user: "{{ sv_user }}"
+  register: sv_read
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Check that it accepts every setting
+  ansible.builtin.assert:
+    that: sv_read.rc == 0
+    fail_msg: >-
+      {{ sv_plan.client }} {{ sv_plan.version }} does not accept this configuration:
+      {{ sv_read.stdout | regex_findall('(?m)^(?:WARNING|ERR) .*?\): (.+)$') | join('. ') | default(sv_read.stdout, true) }}
+    quiet: true
+  vars: {sv_refusal: invalid_settings}

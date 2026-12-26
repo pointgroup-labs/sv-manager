@@ -1,0 +1,93 @@
+#!/usr/bin/python3
+"""Stands in for firedancer: its commands, a TOML file instead of flags, and the RPC of the other stub without some methods."""
+import json
+import os
+import pathlib
+import pwd
+import re
+import signal
+import subprocess
+import sys
+
+argv = sys.argv[1:]
+command = argv[0]
+if command == "--version":
+    print("26.11.5 (0000000000000000000000000000000000000000)")
+    sys.exit()
+AGAVE = "/srv/cluster/cluster-rpc"
+LEDGER = pathlib.Path("/mnt/solana/ledger")
+running = LEDGER / "running-identity"
+
+
+def pubkey(path):
+    return subprocess.run(["/srv/cluster/solana-keygen", "pubkey", path], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def fail(text):
+    sys.exit(f"ERR     12-25 22:55:30.746554 main      stub.c(1): {text}")
+
+
+config = {}
+if "--config" in argv:
+    file, section = open(argv[argv.index("--config") + 1]), ""
+    if not file.seekable():
+        fail("failed to read user config file")
+    for line in file:
+        if line.startswith("["):
+            section = line.strip().strip("[]") + "."
+        elif line.strip():
+            name, _, value = line.partition(" = ")
+            config[section + name] = json.loads(value)
+    unknown = [name for name in config if name.startswith("nonsense")]
+    if unknown:
+        print(f"WARNING 12-25 22:55:32.6 0         x.c(65): Config file contains unrecognized key `{unknown[0]}`", file=sys.stderr)
+        fail("Failed to parse config file")
+else:
+    log = pathlib.Path(f"/tmp/fd-26.11.5_{os.getpid()}_{command}")
+    log.write_text("")
+    print(f'Log at "{log}"', file=sys.stderr)
+
+if command == "mem":
+    print("Summary")
+elif command == "keys":
+    subprocess.run(["/srv/cluster/solana-keygen", "new", argv[-1]], check=True)
+elif command == "configure":
+    os.geteuid() == 0 or fail("insufficient permissions")
+    if os.stat(config["paths.snapshots"]).st_mode & 0o777 != 0o700:
+        fail("snapshots ... does not support undo but was not valid")
+    with open("/tmp/configured", "a") as file:
+        file.write(argv[1] + "\n")
+elif command == "get-identity":
+    subprocess.run(["pgrep", "-f", "firedancer run"], stdout=subprocess.DEVNULL).returncode == 0 or fail("No running validator found.")
+    print(running.read_text())
+elif command == "set-identity":
+    old, new = running.read_text(), pubkey(argv[-1])
+    if "--vote-history-file" in argv:
+        history = pathlib.Path(argv[argv.index("--vote-history-file") + 1])
+        history.stat().st_size or fail("cannot read the vote history")
+        (LEDGER / "used-history").write_text(history.name)
+    for key in (old, new):
+        file = LEDGER / f"vote_history-{key}.bin"
+        if file.exists():
+            file.rename(f"{file}.bak")
+    (LEDGER / f"vote_history-{new}.bin").write_text("votes")
+    running.write_text(new)
+elif command == "run":
+    os.geteuid() == 0 or fail("insufficient permissions")
+    user = pwd.getpwnam(config["user"])
+    os.setgid(user.pw_gid)
+    os.setuid(user.pw_uid)
+    own = LEDGER / f"vote_history-{pubkey(config['paths.identity_key'])}.bin"
+    if list(LEDGER.glob("vote_history-*")) and not own.exists():
+        fail("there are vote histories, but none of this identity")
+    with open(config["log.path"], "a") as file:
+        file.write("booted\n")
+    if os.fork() == 0:  # the real one has a second process with the same command line
+        signal.pause()
+    sys.argv = [AGAVE, "--ledger", str(LEDGER), "--identity", config["paths.identity_key"], "--snapshots", config["paths.snapshots"],
+                "--authorized-voter", "/etc/sv-manager/keys/staked.json", "--vote-account", config["paths.vote_account"],
+                "--rpc-port", str(config["tiles.rpc.rpc_listen_port"])]
+    missing = ("getVoteAccounts", "getRecentPerformanceSamples", "getBlockProduction")
+    exec(compile(pathlib.Path(AGAVE).read_text(), AGAVE, "exec"), {"__file__": AGAVE, "__name__": "__main__", "MISSING": missing})
+else:
+    fail(f"unknown subcommand `{command}`")

@@ -9,6 +9,7 @@ MIN_SLOTS_SEEN = 10
 # A node votes at most for the leader window it is in and the next one.
 VOTES_AHEAD = 8
 IDENTITY_NOT_IN_SCHEDULE = -32022
+NOT_IMPLEMENTED = 501
 
 
 class RpcError(Exception):
@@ -31,11 +32,21 @@ def rpc(url, method, params=None, timeout=15):
             answer = json.load(response)
     except (OSError, ValueError) as error:
         refused = isinstance(getattr(error, "reason", error), ConnectionRefusedError)
-        raise RpcError(f"{method}: {error}", refused=refused) from error
+        raise RpcError(f"{method}: {error}", getattr(error, "code", None), refused) from error
     if "result" not in answer:
         problem = answer.get("error") or {}
         raise RpcError(f"{method}: {problem.get('message', answer)}", code=problem.get("code"))
     return answer["result"]
+
+
+def ask(node, method, params=None, call=rpc):
+    """Ask the validator, or the cluster for a method that this client does not have."""
+    try:
+        return call(node["local_rpc"], method, params)
+    except RpcError as error:
+        if error.code != NOT_IMPLEMENTED:
+            raise
+        return call(node["cluster_rpc"], method, params)
 
 
 def vote_state(accounts, vote_account):
@@ -46,15 +57,18 @@ def vote_state(accounts, vote_account):
     return None
 
 
+def _only(vote_account):
+    return [{"votePubkey": vote_account, "keepUnstakedDelinquents": True}]
+
+
 def read_vote(url, vote_account, call=rpc):
     """Return `(node_pubkey, last_vote)` of a vote account, or None."""
-    options = {"votePubkey": vote_account, "keepUnstakedDelinquents": True}
-    return vote_state(call(url, "getVoteAccounts", [options]), vote_account)
+    return vote_state(call(url, "getVoteAccounts", _only(vote_account)), vote_account)
 
 
 def is_voter(node, running, call=rpc):
     """Say whether the identity `running` votes for the vote account, whatever the inventory calls it."""
-    state = read_vote(node["local_rpc"], node["votes_for"], call)
+    state = vote_state(ask(node, "getVoteAccounts", _only(node["votes_for"]), call), node["votes_for"])
     return running == node["staked_pubkey"] or bool(state and state[0] == running)
 
 
@@ -95,8 +109,7 @@ def check_vote_is_idle(node, identity, call=rpc, sleep=time.sleep):
         raise Refused("the cluster is not advancing, so a silent vote account proves nothing")
     if after["last_vote"] != before["last_vote"]:
         raise Refused(
-            f"{identity} is voting on another node right now "
-            f"(last vote moved {before['last_vote']} -> {after['last_vote']})"
+            f"{identity} is voting right now (last vote moved {before['last_vote']} -> {after['last_vote']})"
         )
     return before["slot"]
 
@@ -145,7 +158,7 @@ def leader_gap(node, identity, call=rpc):
     last = epoch["slotsInEpoch"] - 1
     wait, largest = next_gap(epoch["slotIndex"], last, mine, node["idle_slots"])
     if wait != 0:
-        sample = call(local, "getRecentPerformanceSamples", [1])[0]
+        sample = ask(node, "getRecentPerformanceSamples", [1], call)[0]
         slot_seconds = sample["samplePeriodSecs"] / max(1, sample["numSlots"])
         slots = wait if wait is not None else last + 1 - epoch["slotIndex"]
         seconds = int(slots * slot_seconds)
@@ -169,7 +182,7 @@ def moment(node, identity, call=rpc):
         call(local, "getHealth")
     except RpcError as error:
         return False, f"the validator is not healthy: {error}", 0
-    accounts = call(local, "getVoteAccounts")
+    accounts = ask(node, "getVoteAccounts", call=call)
     current, delinquent = (sum(a["activatedStake"] for a in accounts[k]) for k in ("current", "delinquent"))
     percent = 100 * delinquent / max(1, current + delinquent)
     if percent > node["max_delinquent"]:

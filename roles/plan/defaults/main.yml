@@ -12,6 +12,7 @@ sv_patches: []
 sv_allow_untested: false
 sv_tpu: {mode: own}
 sv_flags: {}
+sv_config: {}
 sv_environment: {}
 sv_xdp: {}
 sv_poh_core:

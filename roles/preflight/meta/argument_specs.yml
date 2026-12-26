@@ -3,6 +3,6 @@ argument_specs:
   main:
     short_description: Check that a host can run the plan, change nothing
     options:
-      sv_min_cores: {type: int, default: 16, description: "Fewest CPU threads accepted."}
+      sv_min_cores: {type: int, description: "Fewest CPU threads accepted. Empty takes what the client needs."}
       sv_min_memory_gb: {type: int, default: 256, description: "Least memory accepted."}
       sv_no_zero_copy_drivers: {type: list, elements: str, default: [bnxt_en, mlx4_en], description: "Drivers whose zero-copy XDP does not work."}

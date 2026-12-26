@@ -45,7 +45,7 @@ jobs:
             git commit --quiet -m "$title" "$file"
             git push --quiet --force origin "$branch"
             gh workflow run ci.yml --ref "$branch"
-            url=$(sed -n 's|^  url: \(https://github.com/[^/]*/[^/]*\)/releases/.*|\1|p' "$file")
+            url=$(sed -n 's|^  git: \(https://github.com/.*\)\.git$|\1|p' "$file")
             gh pr create --base "$BASE" --head "$branch" --title "$title" --body "Release notes: $url/releases
 
           CI runs the real client with this version. It does not show how well it votes, so try it on testnet first."

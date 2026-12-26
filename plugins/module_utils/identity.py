@@ -3,18 +3,21 @@
 import json
 import mmap
 import os
+import pathlib
+import re
 import time
 
 try:
-    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.foreign import (
-        environment,
-        parse,
-        pubkey,
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.foreign import environment, pubkey
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.service import (
+        VALIDATOR,
+        exits_by_command,
+        process_of,
+        settings,
     )
-    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.service import VALIDATOR, process_of
 except ImportError:  # unit tests import the file directly
-    from foreign import environment, parse, pubkey
-    from service import VALIDATOR, process_of
+    from foreign import environment, pubkey
+    from service import VALIDATOR, exits_by_command, process_of, settings
 
 # `set-identity` returns before the voting thread has switched; this line says that it has.
 SWITCHED = "set-identity: from {} to {}"
@@ -37,32 +40,31 @@ def logs_the_switch(rust_log):
     return level in LEVELS[2:]
 
 
-class Validator:
-    """The running validator of this host, or `process` None."""
+def validator_of(module):
+    """Return the running validator of this host, or one whose `process` is None."""
+    process = process_of(VALIDATOR)
+    return (Agave if process is None or exits_by_command(process) else Firedancer)(module, process)
 
-    def __init__(self, module):
-        self.module, self.process = module, process_of(VALIDATOR)
-        if self.process:
-            flags = parse(self.process["argv"])
-            self.ledger = flags["--ledger"][0]
-            self.link = flags["--identity"][0]
-            self.voters = sorted(pubkey(voter) for voter in flags.get("--authorized-voter", []))
-            self.log = flags.get("--log", [""])[0]
+
+class Validator:
+    """A running validator. `hands_over` says whether another host can go on with its votes."""
+
+    hands_over = False
+
+    def __init__(self, module, process):
+        self.module, self.process = module, process
+        if process:
+            running = settings(process)
+            self.ledger, self.link, self.log = running["ledger"], running["identity"], running["log"]
+            self.voters = sorted(pubkey(voter) for voter in running["voters"])
             keys = os.path.dirname(self.link)
             self.staked, self.unstaked = f"{keys}/staked.json", f"{keys}/unstaked.json"
 
     def run(self, *arguments):
-        command = ["timeout", "20", self.process["program"], "--ledger", self.ledger, *arguments]
-        code, output, error = self.module.run_command(command)
+        code, output, error = self.module.run_command(["timeout", "20", *self.command(*arguments)])
         if code == 124:
             raise Unknown(f"no answer to `{arguments[0]}` within 20 s")
         return code, output, error
-
-    def identity(self):
-        code, output, error = self.run("contact-info", "--output", "json")
-        if code != 0:
-            raise Unknown(error.strip() or output.strip())
-        return json.loads(output)["id"]
 
     def switch(self, keypair, *flags):
         """Return the problem, or an empty string once the validator runs `keypair`."""
@@ -74,6 +76,54 @@ class Validator:
     def history(self, identity):
         """The votes it has cast, always in the ledger. Without them the next voter could contradict them."""
         return f"{self.ledger}/vote_history-{identity}.bin"
+
+    def confirms_the_switch(self):
+        return False
+
+
+class Firedancer(Validator):
+    """It finds the running validator by itself, through shared memory."""
+
+    def command(self, *arguments):
+        return [self.process["program"], *arguments]
+
+    def run(self, *arguments):
+        code, output, error = super().run(*arguments)
+        # Each command leaves a log file of its own in /tmp.
+        for path in re.findall(r'^Log at "(/tmp/fd-[^"/]+)"$', error, re.M):
+            pathlib.Path(path).unlink(missing_ok=True)
+        return code, output, "\n".join(re.findall(r"^ERR .*?\): (.+)", error, re.M)) or error
+
+    def identity(self):
+        code, output, error = self.run("get-identity")
+        if code != 0:
+            raise Unknown(error.strip())
+        return output.strip()
+
+    def start_voting(self, keypair):
+        """Switch to `keypair` when nobody votes with it."""
+        path = self.history(pubkey(keypair))
+        # It renames the file when it switches away. An empty file cannot be read.
+        history = next((p for p in (path, f"{path}.bak") if os.path.exists(p) and os.path.getsize(p)), None)
+        return self.switch(keypair, *(["--vote-history-file", history] if history else []))
+
+
+class Agave(Validator):
+    hands_over = True
+
+    def command(self, *arguments):
+        return [self.process["program"], "--ledger", self.ledger, *arguments]
+
+    def identity(self):
+        code, output, error = self.run("contact-info", "--output", "json")
+        if code != 0:
+            raise Unknown(error.strip() or output.strip())
+        return json.loads(output)["id"]
+
+    def start_voting(self, keypair):
+        """Switch to `keypair` when nobody votes with it."""
+        known = os.path.exists(self.history(pubkey(keypair)))
+        return self.switch(keypair, *([] if known else ["--do-not-require-vote-history"]))
 
     def confirms_the_switch(self):
         """Say whether `wait_until_silent` can work with this release and its log settings."""

@@ -105,6 +105,30 @@ from a crash without help. Set `sv_resume_staked: false` for hosts that belong t
 says so. Ubuntu's `needrestart` is told to leave the validator alone, as it would restart it after a
 library update.
 
+## Client families
+
+Agave and its forks take flags; Firedancer takes a file and controls its processes in another way. A client file names its
+`family`, and what differs lives in few places: the scripts in `roles/bundle/templates/<family>`, the check of the
+settings in `roles/release/tasks/check_<family>.yml`, and the classes in `plugins/module_utils/identity.py`.
+
+Facts of Firedancer 26.11 that shape its part:
+
+- It publishes source only. The build is made for the processor it runs on.
+- It starts as root, reserves its memory, then drops to `sv_user`. It saves no state, so a restart is a plain
+  `systemctl restart` and loads a snapshot.
+- It has no `getVoteAccounts`, `getRecentPerformanceSamples` or `getBlockProduction`. Those questions go to
+  `sv_cluster_rpc`.
+- `get-identity` and `set-identity` reach the running process through shared memory.
+- It refuses to boot next to the vote history of another key without one of its own. For the unstaked key, `start.sh`
+  creates an empty file, which means "never voted".
+- It can hand its identity to another server by itself. sv-manager could not see that, so this is off and stays off.
+- While it loads, its RPC accepts connections and answers none. `make restart` then goes on only if it runs unstaked or
+  the vote account is silent.
+- As root it opens files in the ledger and accounts directories and follows links there, by its own design. Somebody who
+  took over `sv_user` could make it overwrite any file of the server.
+
+A change of the family never boots staked, as nothing proves yet that one client goes on correctly with votes of the other.
+
 ## Hotswap
 
 `make hotswap` moves the identity between two running validators. Three facts of Agave 4.5 shape it:
@@ -165,12 +189,13 @@ system, a partition table or a mount.
 
 - Unit tests cover the resolver, the decisions of activation, restart, migration, status and doctor, and
   that the documents name only commands, variables and reasons that exist.
-- Fourteen scenarios run against a stub validator in systemd containers of their own. A repeated
+- Sixteen scenarios run against a stub validator in systemd containers of their own. A repeated
   deploy must change nothing.
 - On an x86-64 runner, the real client binary must accept the rendered flags.
+- Firedancer is compiled there and must accept the rendered files. It does not run, as that takes a real server.
 - Before a release, a testnet server must go from clean Ubuntu to a caught-up node.
 
 ## Scope
 
-Stage 1: the clients `jito`, `allnodes-jito` and `allnodes-harmonic`, and the builders
-`native`, `jito`, `gravity` and `harmonic`. Next: BAM, monitoring, Firedancer, Rakurai.
+Stage 1: the clients `jito`, `allnodes-jito`, `allnodes-harmonic` and `firedancer`, and the builders
+`native`, `jito`, `gravity` and `harmonic`. Next: `make hotswap` for Firedancer, BAM, Rakurai.

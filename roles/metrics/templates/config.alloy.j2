@@ -30,11 +30,30 @@ prometheus.relabel "validator" {
   // One series for every leader of the cluster; `..._by_epoch_total` has the same for this validator.
   rule {
     source_labels = ["__name__"]
-    regex         = "solana_validator_leader_slots_total|go_.+"
+    regex         = "solana_validator_leader_slots_total|go_.+{{ '|solana_node_.+' if sv_plan.family == 'firedancer' else '' }}"
     action        = "drop"
   }
   forward_to = [prometheus.remote_write.out.receiver]
 }
+{% if sv_plan.family == 'firedancer' %}
+
+// The exporter needs methods that Firedancer does not have, so it asks the cluster, and what it says about "the node"
+// is about another one. Firedancer has thousands of series of its own; these tell how it does.
+prometheus.scrape "firedancer" {
+  targets         = [{"__address__" = "127.0.0.1:7999", "job" = "firedancer"}]
+  scrape_interval = "60s"
+  forward_to      = [prometheus.relabel.firedancer.receiver]
+}
+
+prometheus.relabel "firedancer" {
+  rule {
+    source_labels = ["__name__"]
+    regex         = "up|{{ sv_firedancer_metrics | join('|') }}"
+    action        = "keep"
+  }
+  forward_to = [prometheus.remote_write.out.receiver]
+}
+{% endif %}
 
 prometheus.remote_write "out" {
   external_labels = {

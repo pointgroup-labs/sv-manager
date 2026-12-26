@@ -3,7 +3,7 @@
 `make migrate` moves a running Agave-based validator to sv-manager on the same server. It works
 for sv-manager v1 and for a validator set up by hand, as long as systemd runs it. The ledger,
 accounts and snapshots stay where they are, so nothing is downloaded again and the vote history
-is kept.
+is kept. It refuses Firedancer, both as the old and as the new validator.
 
 1. Add the host to the inventory and put its staked identity at `keys/<host>/identity.json`.
 2. Compare, which changes nothing:

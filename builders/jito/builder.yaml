@@ -1,5 +1,5 @@
 default_client: jito
-clients: {jito: ">=4.4.0", allnodes-jito: ">=4.4.0"}
+clients: {jito: ">=4.4.0", allnodes-jito: ">=4.4.0", firedancer: ">=26.11.0"}
 options:
   block_engine_url: {type: str, required: false}
 clusters:
@@ -7,3 +7,12 @@ clusters:
   mainnet: {default_block_engine: https://mainnet.block-engine.jito.wtf}
 flags:
   --block-engine-url: "{block_engine_url|default_block_engine}"
+config:
+  tiles:
+    bundle:
+      enabled: true
+      url: "{block_engine_url|default_block_engine}"
+      tip_payment_program_addr: "{tip_payment_program}"
+      tip_distribution_program_addr: "{tip_distribution_program}"
+      tip_distribution_authority: "{merkle_root_authority}"
+      commission_bps: "{commission_bps}"

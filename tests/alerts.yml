@@ -40,6 +40,34 @@ tests:
         eval_time: 20m
         exp_samples: [{labels: '{alertname="ServerSilent", validator="a"}', value: 1}]
 
+  - name: Firedancer in good health, and one that still loads its snapshot
+    interval: 1m
+    input_series:
+      - {series: 'up{job="firedancer",validator="a",cluster="mainnet"}', values: 1x500}
+      - {series: 'replay_reset_slot{validator="a",cluster="mainnet",kind="replay",kind_id="0"}', values: 0+280x500}
+      - {series: 'replay_is_caught_up{validator="a",cluster="mainnet",kind="replay",kind_id="0"}', values: 1x500}
+      - {series: 'votor_highest_final_cert_slot{validator="a",cluster="mainnet",kind="votor",kind_id="0"}', values: 2+280x500}
+      - {series: 'up{job="firedancer",validator="b",cluster="mainnet"}', values: 1x500}
+      - {series: 'replay_reset_slot{validator="b",cluster="mainnet",kind="replay",kind_id="0"}', values: 0x500}
+      - {series: 'replay_is_caught_up{validator="b",cluster="mainnet",kind="replay",kind_id="0"}', values: 0x500}
+    promql_expr_test:
+      - expr: ALERTS
+        eval_time: 60m
+        exp_samples: []
+
+  - name: Firedancer that stands still
+    interval: 1m
+    input_series:
+      - {series: 'replay_reset_slot{validator="a",cluster="mainnet",kind="replay",kind_id="0"}', values: 100x500}
+      - {series: 'replay_is_caught_up{validator="a",cluster="mainnet",kind="replay",kind_id="0"}', values: 1x500}
+      - {series: 'votor_highest_final_cert_slot{validator="a",cluster="mainnet",kind="votor",kind_id="0"}', values: 100+280x500}
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 60m
+        exp_samples:
+          - {labels: '{alertname="ValidatorStuck"}', value: 1}
+          - {labels: '{alertname="ValidatorBehind"}', value: 1}
+
   - name: everything wrong
     interval: 1m
     input_series:

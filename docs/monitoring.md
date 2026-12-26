@@ -41,6 +41,10 @@ directly as a rule file.
 - About the host, from [Grafana Alloy](https://grafana.com/docs/alloy/latest/): CPU, memory, disks, network, clock,
   the services of sv-manager and the wear of NVMe disks.
 
+With Firedancer, solana-exporter asks `sv_cluster_rpc` instead, because Firedancer does not have all the methods it needs.
+Set a provider of your own there: a public RPC limits how often it can be asked. The host adds seven of Firedancer's own
+metrics; the version and the software of the node are missing from the dashboard.
+
 Logs and keys are never sent. The host name in the inventory, addresses and balances are, so choose a receiver you trust.
 A server with 128 threads sends about 3,000 series once a minute; the free plan of Grafana Cloud holds 10,000.
 

@@ -21,7 +21,7 @@ author: Point Group Labs (@pointgroup-labs)
 try:
     from ansible.module_utils.basic import AnsibleModule
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.foreign import pubkey
-    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.identity import Unknown, Validator
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.identity import Unknown, validator_of
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.solana import point_link
 except ImportError:  # ansible-doc and linters read the file outside of Ansible
     pass
@@ -29,7 +29,7 @@ except ImportError:  # ansible-doc and linters read the file outside of Ansible
 
 def main():
     module = AnsibleModule(argument_spec={"identity": {"type": "str", "required": True}})
-    identity, validator = module.params["identity"], Validator(module)
+    identity, validator = module.params["identity"], validator_of(module)
     if validator.process is None:
         module.fail_json(msg="Nothing changed: the validator does not run.")
     lock = open(f"{validator.ledger}/.sv-manager-hotswap", "w")  # noqa: SIM115, held until the module ends

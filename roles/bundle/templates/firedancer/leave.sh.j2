@@ -1,0 +1,12 @@
+#!/bin/bash
+# Written by sv-manager. `make restart` runs this when a client of another kind takes over.
+set -euo pipefail
+code=0
+here=$(dirname "$(readlink -f "$0")")
+runuser -u {{ sv_user }} -- find {{ sv_ledger_dir | quote }} -maxdepth 1 -name {{ ('vote_history-' ~ sv_unstaked_pubkey ~ '.bin*') | quote }} -empty -delete
+{{ sv_release_dir }}/bin/{{ sv_plan.binary }} configure fini all --config "$here/config.toml" || code=$?
+# It leaves the memory reserved.
+for pool in /sys/devices/system/node/node*/hugepages/hugepages-*/nr_hugepages; do
+  [ ! -e "$pool" ] || echo 0 > "$pool"
+done
+exit "$code"

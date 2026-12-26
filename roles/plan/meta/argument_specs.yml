@@ -12,15 +12,16 @@ argument_specs:
       sv_client_options: {type: dict, default: {}, description: "Options listed in the client's file."}
       sv_client_url: {type: str, default: "", description: "Archive to install instead of the official one. May contain {version}."}
       sv_client_sha256: {type: str, default: "", description: "Checksum of the archive, required for untested versions."}
-      sv_client_commit: {type: str, default: "", description: "Commit of the release tag, required for untested versions with patches."}
+      sv_client_commit: {type: str, default: "", description: "Commit of the release tag, required for untested versions that are compiled."}
       sv_patches: {type: list, elements: str, default: [], description: "Patches for the client, in this order. Names in sv_patches_dir without .patch."}
       sv_patches_dir: {type: path, description: "Directory on this machine that holds the patches."}
       sv_allow_untested: {type: bool, default: false, description: "Accept a client version outside the tested list."}
       sv_tpu: {type: dict, default: {mode: own}, description: "Where transactions arrive: own, relayer (relayer_url) or custom (address, forwards_address)."}
-      sv_flags: {type: dict, default: {}, description: "Validator flags to add or replace. true adds a bare flag, null removes one."}
+      sv_flags: {type: dict, default: {}, description: "Validator flags to add or replace. true adds a bare flag, null removes one. Not for Firedancer."}
+      sv_config: {type: dict, default: {}, description: "Settings for the configuration file of Firedancer, nested as there. null removes one."}
       sv_environment: {type: dict, default: {}, description: "Environment variables of the validator. The values are never shown."}
       sv_xdp: {type: dict, default: {}, description: "Send blocks through XDP: cores (such as 2 or 2-4,7, or auto), interface, zero_copy. Empty turns it off."}
-      sv_poh_core: {type: int, description: "CPU core of the PoH thread. The client uses core 0 when unset."}
+      sv_poh_core: {type: int, description: "CPU core of the PoH thread. Agave uses core 0 when unset."}
       sv_resume_staked: {type: bool, default: true, description: "Keep the staked identity after a restart. Set false on hosts of a failover pair."}
       sv_catch_up_minutes: {type: int, default: 360, description: "How long `make activate` waits for the validator to catch up."}
       sv_moved_from: {type: str, default: "", description: "Gossip address of a stopped node that `make activate` may ignore."}

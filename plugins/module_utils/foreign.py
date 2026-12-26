@@ -68,6 +68,7 @@ def processes(proc="/proc"):
             words = (directory / "cmdline").read_text(errors="replace").rstrip("\0").split("\0")
             group = (directory / "cgroup").read_text()
             uid = directory.stat().st_uid
+            parent = int((directory / "stat").read_text().rpartition(")")[2].split()[1])
         except OSError:
             continue  # it ended meanwhile
         position = next((i for i, word in enumerate(words[:2]) if os.path.basename(word) in NAMES), None)
@@ -85,6 +86,7 @@ def processes(proc="/proc"):
         found.append(
             {
                 "pid": int(directory.name),
+                "parent": parent,
                 "unit": unit[1] if unit else None,
                 "program": program,
                 "image": image,
@@ -92,7 +94,9 @@ def processes(proc="/proc"):
                 "uid": uid,
             }
         )
-    return found
+    # Firedancer has a second process with the same command line below the first.
+    pids = {process["pid"] for process in found}
+    return [process for process in found if process["parent"] not in pids]
 
 
 def sidecars(names, proc="/proc"):

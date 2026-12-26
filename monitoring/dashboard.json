@@ -263,7 +263,7 @@
       },
       "targets": [
         {
-          "expr": "solana_node_num_slots_behind{validator=~\"$validator\"}",
+          "expr": "solana_node_num_slots_behind{validator=~\"$validator\"} or max by (validator) (votor_highest_final_cert_slot{validator=~\"$validator\"}) - max by (validator) (replay_reset_slot{validator=~\"$validator\"})",
           "legendFormat": "{{validator}}",
           "instant": false,
           "range": true,

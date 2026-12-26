@@ -15,7 +15,7 @@
   when: not sv_release.stat.exists and not ansible_check_mode
   block:
     # First, as it takes longest and can fail.
-    - name: Compile the patched programs
+    - name: Compile the programs
       ansible.builtin.include_tasks: build.yml
       vars:
         sv_build:
@@ -24,7 +24,9 @@
           git: "{{ sv_plan.release.source.git }}"
           commit: "{{ sv_plan.release.source.commit }}"
           script: "{{ sv_plan.release.source.build }}"
-          artifacts: "{{ sv_plan.release.source.programs | map('regex_replace', '^', 'target/release/') | list }}"
+          artifacts: "{{ sv_plan.release.source.programs | map('regex_replace', '^', sv_plan.release.source.output ~ '/') | list }}"
+          packages: "{{ sv_plan.release.source.packages | default(sv_build_packages) }}"
+          native: "{{ sv_plan.release.source.native | default(false) }}"
           patches: "{{ sv_plan.release.source.patches }}"
           free_gb: "{{ sv_build_free_gb }}"
       when: sv_plan.release.source is not none
@@ -47,12 +49,14 @@
       until: sv_download is succeeded
       retries: 3
       delay: 5
+      when: sv_plan.release.url is not none
 
     - name: Create the unpack directory
       ansible.builtin.file:
-        path: "{{ sv_partial.path }}/tree"
+        path: "{{ item }}"
         state: directory
         mode: "0755"
+      loop: ["{{ sv_partial.path }}/tree", "{{ sv_partial.path }}/tree/bin"]
 
     - name: Unpack the archive
       ansible.builtin.unarchive:
@@ -62,8 +66,9 @@
         owner: root
         group: root
         extra_opts: [--strip-components=1]
+      when: sv_plan.release.url is not none
 
-    - name: Replace the patched programs
+    - name: Add the compiled programs
       ansible.builtin.copy:
         src: "{{ sv_built_dir }}/{{ item }}"
         dest: "{{ sv_partial.path }}/tree/bin/{{ item }}"
@@ -80,7 +85,7 @@
         owner: root
         group: root
         mode: "0644"
-      when: sv_plan.release.source is not none
+      when: (sv_plan.release.source or {}).patches | default([]) | length > 0
 
     - name: Check that the client starts on this host
       ansible.builtin.command: "{{ sv_partial.path }}/tree/bin/{{ sv_plan.binary }} --version"
@@ -101,32 +106,20 @@
 - name: Tell what the preview cannot check
   ansible.builtin.debug:
     msg: >-
-      {{ sv_plan.client }} {{ sv_plan.version }} is not on this host yet. The deploy downloads {{ sv_plan.release.url }}{{ sv_compiles }}
-      and then checks that this version accepts every flag.
+      {{ sv_plan.client }} {{ sv_plan.version }} is not on this host yet. The deploy {{ sv_steps | join(', ') }}
+      and then checks that this version accepts every setting.
   when: not sv_release.stat.exists and ansible_check_mode
   vars:
     sv_patch_names: "{{ (sv_plan.release.source or {}).patches | default([]) | map(attribute='name') | join(', ') }}"
+    sv_downloads: "{{ ['downloads ' ~ sv_plan.release.url] if sv_plan.release.url is not none else [] }}"
     sv_compiles: >-
-      {{ ', compiles it with the patches ' ~ sv_patch_names ~ ' on ' ~ sv_build_host | default('this host', true)
-      ~ ', which can take an hour,' if sv_patch_names else '' }}
+      {{ ['compiles it ' ~ ('with the patches ' ~ sv_patch_names ~ ' ' if sv_patch_names else '') ~ 'on '
+      ~ sv_build_host | default('this host', true) ~ ', which can take an hour,'] if sv_plan.release.source is not none else [] }}
+    sv_steps: "{{ sv_downloads + sv_compiles }}"
 
-- name: Read the flags this version accepts
-  ansible.builtin.command: "{{ sv_release_dir }}/bin/{{ sv_plan.binary }} --help"
-  register: sv_help
-  changed_when: false
-  check_mode: false
+- name: Check that this version accepts every setting
+  ansible.builtin.include_tasks: "check_{{ sv_plan.family }}.yml"
   when: sv_release.stat.exists or not ansible_check_mode
-
-- name: Check that this version knows every flag
-  ansible.builtin.assert:
-    that: sv_unknown_flags | length == 0
-    fail_msg: "{{ sv_plan.client }} {{ sv_plan.version }} does not accept {{ sv_unknown_flags | join(', ') }}."
-    quiet: true
-  when: sv_help is not skipped
-  vars:
-    sv_refusal: invalid_settings
-    sv_known_flags: "{{ sv_help.stdout | regex_findall('--[a-z0-9][a-z0-9-]*') | unique }}"
-    sv_unknown_flags: "{{ (sv_plan.argv + (sv_plan.warm_start or {}).get('flags', [])) | select('match', '^--[a-z]') | unique | difference(sv_known_flags) }}"
 
 - name: Use the sidecar that comes with the client
   ansible.builtin.set_fact:

@@ -50,6 +50,14 @@ def choose_source(name, here, others, vote_account, resume_staked):
 
     source, there = voting[0], others[voting[0]]
     everyone = {name: here, **others}
+    fixed = sorted(host for host in (name, source) if not everyone[host]["hands_over"])
+    if fixed:
+        raise Problem(
+            "unsuitable_host",
+            f"The client on {' and '.join(fixed)} cannot hand its votes over yet. Stop {source} with "
+            f"`systemctl disable --now sv-validator`, then run `make activate` for {name}, which proves "
+            "that nobody votes before it switches.",
+        )
     boots_staked = sorted(host for host in everyone if resume_staked[host] or everyone[host]["boots_staked"])
     if boots_staked:
         raise Problem(
