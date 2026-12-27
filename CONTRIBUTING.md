@@ -5,7 +5,7 @@ You need Python 3.13+, Docker and `make`.
 ```shell
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
-make install EXTRA_COLLECTIONS=community.docker
+make install EXTRA_COLLECTIONS='-r tests/requirements.yml'
 make lint test e2e
 ```
 

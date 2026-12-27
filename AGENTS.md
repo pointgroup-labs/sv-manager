@@ -20,7 +20,7 @@ validator its votes. When in doubt, stop and ask.
 ```shell
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
-make install EXTRA_COLLECTIONS=community.docker
+make install EXTRA_COLLECTIONS='-r tests/requirements.yml'
 make lint test              # seconds
 tests/e2e/run.sh lifecycle  # minutes, needs Docker; `make e2e` runs every scenario
 ```

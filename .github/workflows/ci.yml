@@ -39,7 +39,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: {python-version: "3.13"}
       - run: pip install 'ansible-core==${{ matrix.host.ansible }}' docker requests
-      - run: make install EXTRA_COLLECTIONS=community.docker
+      - run: make install EXTRA_COLLECTIONS='-r tests/requirements.yml'
       - run: tests/e2e/run.sh ${{ matrix.scenario }}
         env: {UBUNTU: "${{ matrix.host.ubuntu }}"}
 
