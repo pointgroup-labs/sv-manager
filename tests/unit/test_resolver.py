@@ -23,6 +23,7 @@ NODE = {
         "poh_core": None,
     },
 }
+SNAPPIE = "snappieAMus13pmFwd8aDPKDHTTVYWo6y41zSpasU8L"
 
 
 def plan(paths=(), **changes):
@@ -63,6 +64,19 @@ def test_native_has_tip_flags_but_no_block_engine():
 
 def test_cluster_changes_program_ids():
     assert value(plan(cluster="mainnet")["argv"], "--tip-payment-program-pubkey").startswith("T1pyy")
+
+
+def known_validators(argv):
+    return [argv[i + 1] for i, flag in enumerate(argv) if flag == "--known-validator"]
+
+
+def test_snappie_is_a_known_validator_on_mainnet_only():
+    argv = plan(cluster="mainnet")["argv"]
+    mainnet = known_validators(argv)
+    assert SNAPPIE in mainnet and len(mainnet) == 5 and "--only-known-rpc" in argv
+    assert SNAPPIE not in known_validators(plan()["argv"])
+    anza = [key for key in mainnet if key != SNAPPIE]
+    assert known_validators(plan(cluster="mainnet", flags={"--known-validator": anza})["argv"]) == anza
 
 
 def test_gravity_brings_a_sidecar_and_scheduler_bindings():

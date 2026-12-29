@@ -1,7 +1,7 @@
 import tomllib
 
 import pytest
-from test_resolver import NODE, plan, problems
+from test_resolver import NODE, SNAPPIE, plan, problems
 
 
 def firedancer(**changes):
@@ -23,6 +23,17 @@ def test_the_plan_is_a_file_and_no_command_line():
     assert config["telemetry"] is False and config["failover"]["enabled"] is False
     assert result["node"]["voters"] == ["/k/staked.json"]
     assert plan()["config"] is None
+
+
+def test_snappie_serves_mainnet_snapshots_through_gossip():
+    def allow_list(**changes):
+        return tomllib.loads(firedancer(**changes)["config"])["snapshots"]["sources"]["gossip"]["allow_list"]
+
+    mainnet = allow_list(cluster="mainnet")
+    assert SNAPPIE in mainnet and SNAPPIE not in allow_list()
+    anza = [key for key in mainnet if key != SNAPPIE]
+    config = {"snapshots": {"sources": {"gossip": {"allow_list": anza}}}}
+    assert allow_list(cluster="mainnet", config=config) == anza
 
 
 def test_the_native_builder_connects_to_nobody():

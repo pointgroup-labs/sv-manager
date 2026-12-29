@@ -142,6 +142,12 @@ they run.
 `sv_flags` adds or overrides any validator flag. `make deploy` refuses flags the installed version does
 not know. So a new flag of a client works on the day it appears. `sv_patches` runs the client with [your own patches](docs/patches.md). All variables are listed in [`roles/*/meta/argument_specs.yml`](roles).
 
+On mainnet the known validators, whose snapshots a validator trusts, are Anza's four and [Snappie](https://snappie.sh),
+which Corvus Labs and DedicatedNodes run only to serve snapshots. Each of them alone can vouch for a snapshot; a fifth
+spreads the load when many validators restart at once. To trust only Anza's, list their keys from
+[`clients/solana-base.yaml`](clients/solana-base.yaml) in `sv_flags: {--known-validator: [...]}`, or for Firedancer in
+`sv_config: {snapshots: {sources: {gossip: {allow_list: [...]}}}}`.
+
 ### Firedancer
 
 ```yaml
