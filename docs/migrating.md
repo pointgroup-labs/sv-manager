@@ -13,10 +13,11 @@ is kept. It refuses Firedancer, both as the old and as the new validator.
    ```
 
    The command reads the running process, not your old inventory. It prints everything that would
-   change or disappear: the client and its version, XDP, flags and environment variables. It also
-   prints the inventory lines that keep them, except for the values of variables, which may be
-   secrets. To change something on purpose, list it in `sv_migrate_accept`, for example
-   `["--no-port-check", "RUST_LOG", "client", "version", "xdp"]`.
+   change or disappear: the client and its version, XDP, flags, environment variables and the
+   settings of the systemd unit that `sv_service` keeps. It also prints the inventory lines that
+   keep them, except for the values of variables, which may be secrets. To change something on
+   purpose, list it in `sv_migrate_accept`, for example
+   `["--no-port-check", "RUST_LOG", "Nice", "client", "version", "xdp"]`.
 3. Repeat step 2 until it passes, then switch:
 
    ```shell
@@ -45,5 +46,5 @@ deleted. Going back to an older client version can fail if that version cannot r
 - Not yet supported: Firedancer, and validators with Rakurai. A validator with BAM needs `sv_builder: bam`;
   its old address becomes Jito's registry.
 - Move one release at a time: migrate with the client version you run, then upgrade.
-- Settings of the old systemd unit, such as `CPUAffinity`, `Nice` or `ExecStartPre`, are reported, not copied.
+- Other settings of the old systemd unit, such as `ExecStartPre`, are reported, not copied.
 - Other services and scripts that name the old service keep pointing at it. Check them first.

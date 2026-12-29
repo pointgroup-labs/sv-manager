@@ -58,6 +58,7 @@
         sidecar_argv: "{{ sv_plan.sidecar.argv if sv_plan.sidecar is not none else [] }}"
         sidecar_processes: "{{ sv_plan.sidecar_processes }}"
         environment: "{{ dict(sv_environment.keys() | zip(sv_environment.values() | map('string') | map('hash', 'sha256'))) }}"
+        service: "{{ sv_plan.service }}"
         accepted: "{{ sv_migrate_accept }}"
       register: sv_legacy
 
@@ -75,7 +76,7 @@
           {% endfor %}
           To keep them, merge this into the host's inventory:
           {{ sv_legacy.inventory | from_json | to_nice_yaml(indent=2) | indent(2, first=true) }}
-          To change or drop something on purpose, list it: sv_migrate_accept: ["--flag", "VARIABLE", "client", "version", "xdp"]
+          To change or drop something on purpose, list it: sv_migrate_accept: ["--flag", "VARIABLE", "Nice", "client", "version", "xdp"]
         quiet: true
       vars: {sv_refusal: differences}
 

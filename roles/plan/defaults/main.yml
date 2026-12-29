@@ -14,6 +14,7 @@ sv_tpu: {mode: own}
 sv_flags: {}
 sv_config: {}
 sv_environment: {}
+sv_service: {}
 sv_xdp: {}
 sv_poh_core:
 sv_resume_staked: true

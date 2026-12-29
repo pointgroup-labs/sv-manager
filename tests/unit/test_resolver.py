@@ -195,6 +195,20 @@ def test_agave_is_compiled_as_its_archive_has_no_validator():
     assert "does not support client agave" in problems(client="agave")
 
 
+def test_service_settings_go_into_the_unit_as_systemd_takes_them():
+    assert plan()["service"] == {}
+    service = {"Nice": -5, "MemorySwapMax": 0, "MemoryMax": "1000G", "CPUAffinity": "2-5,7"}
+    assert plan(service=service)["service"] == {
+        "Nice": "-5",
+        "MemorySwapMax": "0",
+        "MemoryMax": "1000G",
+        "CPUAffinity": "2-5,7",
+    }
+    assert "User is not one of" in problems(service={"User": "root"})
+    assert "Nice must be a number from -20 to 19" in problems(service={"Nice": 30})
+    assert "MemoryMax: 'lots' is not a value systemd takes" in problems(service={"MemoryMax": "lots"})
+
+
 def test_harmonic_takes_everything_from_its_region():
     result = plan(builder="harmonic", builder_options={"region": "slc"})
     assert result["client"] == "allnodes-harmonic"

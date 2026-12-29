@@ -329,10 +329,23 @@ def test_a_validator_of_another_tool_has_no_known_release(tmp_path):
     assert goes_back({"program": "/usr/bin/agave-validator", "argv": []}, tmp_path) == ""
 
 
-def test_only_unit_settings_that_differ_from_systemd_defaults_are_reported():
-    shown = {"Nice": "-5", "MemorySwapMax": "0", "MemoryMax": "infinity", "CPUAffinity": ""}
-    notes = unit_settings("old.service", lambda name: shown.get(name, UNIT_SETTINGS[name]))
-    assert notes == [
-        "old.service has Nice -5, not carried over",
-        "old.service has MemorySwapMax 0, not carried over",
-    ]
+def test_unit_settings_that_sv_service_does_not_keep_are_differences():
+    shown = {"Nice": "-5", "MemorySwapMax": "0", "MemoryMax": "1073741824000", "CPUAffinity": "2-5"}
+    shown["ExecStartPre"] = "x"
+
+    def show(name):
+        return shown.get(name, UNIT_SETTINGS[name])
+
+    kept = {"Nice": "-5", "MemoryMax": "1000G", "CPUAffinity": "2,3 4-5"}
+    notes, problems, inventory = unit_settings("old.service", show, kept)
+    assert notes == ["old.service has ExecStartPre x, not carried over"]
+    assert problems == ["MemorySwapMax: 0 -> gone; see sv_service"]
+    assert inventory == {"sv_service": {"MemorySwapMax": "0"}}
+    notes, problems, _ = unit_settings("old.service", show, kept, ["MemorySwapMax"])
+    assert not problems and "MemorySwapMax: 0 -> gone (accepted)" in notes
+    _, problems, inventory = unit_settings("old.service", show, {})
+    assert len(problems) == 4 and inventory["sv_service"]["Nice"] == -5
+    notes, problems, _ = unit_settings("old.service", lambda name: UNIT_SETTINGS[name], {"Nice": "-5"})
+    assert notes == ["Nice: new, -5"] and not problems
+    unset = {"Nice": 0, "MemoryMax": "infinity"}
+    assert unit_settings("old.service", lambda name: UNIT_SETTINGS[name], unset) == ([], [], {})

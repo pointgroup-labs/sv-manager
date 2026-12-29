@@ -23,6 +23,9 @@ Restart=always
 RestartSec=1
 LimitNOFILE=1000000
 LimitMEMLOCK={{ 'infinity' if sv_plan.xdp or sv_plan.family == 'firedancer' else 2000000000 }}
+{% for name, value in sv_plan.service.items() %}
+{{ name }}={{ value }}
+{% endfor %}
 {% if sv_plan.xdp %}
 # The validator drops these once XDP is set up.
 AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW CAP_BPF CAP_PERFMON

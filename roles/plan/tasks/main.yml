@@ -31,6 +31,7 @@
       config: "{{ sv_config }}"
       xdp: "{{ sv_xdp }}"
       environment: "{{ sv_environment_names }}"
+      service: "{{ sv_service }}"
       params:
         vote_account: "{{ sv_vote_account }}"
         identity_link: "{{ sv_identity_link }}"

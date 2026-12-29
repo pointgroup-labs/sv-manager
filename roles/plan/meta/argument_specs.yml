@@ -20,6 +20,7 @@ argument_specs:
       sv_flags: {type: dict, default: {}, description: "Validator flags to add or replace. true adds a bare flag, null removes one. Not for Firedancer."}
       sv_config: {type: dict, default: {}, description: "Settings for the configuration file of Firedancer, nested as there. null removes one."}
       sv_environment: {type: dict, default: {}, description: "Environment variables of the validator. The values are never shown."}
+      sv_service: {type: dict, default: {}, description: "CPUAffinity, Nice, MemoryMax or MemorySwapMax of the validator's systemd service."}
       sv_xdp: {type: dict, default: {}, description: "Send blocks through XDP: cores (such as 2 or 2-4,7, or auto), interface, zero_copy. Empty turns it off."}
       sv_poh_core: {type: int, description: "CPU core of the PoH thread. Agave uses core 0 when unset."}
       sv_resume_staked: {type: bool, default: true, description: "Keep the staked identity after a restart. Set false on hosts of a failover pair."}

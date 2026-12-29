@@ -62,17 +62,18 @@ TIP_FLAGS = (
     "--merkle-root-upload-authority",
 )
 ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
-# Settings of the old unit that sv-validator.service lacks, as `systemctl show` gives them when unset.
+# Settings of the old unit, as `systemctl show` gives them when unset. sv_service keeps the first four.
 UNIT_SETTINGS = {
     "CPUAffinity": "",
+    "Nice": "0",
+    "MemoryMax": "infinity",
+    "MemorySwapMax": "infinity",
     "ExecStartPre": "",
     "ExecStartPost": "",
     "BoundBy": "",
     "ConsistsOf": "",
-    "Nice": "0",
-    "MemoryMax": "infinity",
-    "MemorySwapMax": "infinity",
 }
+CARRIED = ("CPUAffinity", "Nice", "MemoryMax", "MemorySwapMax")
 
 
 def processes(proc="/proc"):
@@ -196,13 +197,39 @@ def identify(image, reported, clients):
     return client, version
 
 
-def unit_settings(unit, show):
-    """Return a note for each setting of `unit` that is lost; `show(name)` reads one from systemd."""
-    return [
-        f"{unit} has {name} {value}, not carried over"
-        for name, unset in UNIT_SETTINGS.items()
-        if (value := show(name)) != unset
-    ]
+def unit_settings(unit, show, planned, accepted=()):
+    """Like `compare`, for the old unit; `show(name)` reads one from systemd; `planned` is sv_service."""
+    notes, problems, inventory = [], [], {}
+    for name, unset in UNIT_SETTINGS.items():
+        old, new = show(name), planned.get(name)
+        if name not in CARRIED:
+            if old != unset:
+                notes.append(f"{unit} has {name} {old}, not carried over")
+        elif _unit_value(old) == _unit_value(unset if new is None else new):
+            continue
+        elif old == unset:
+            notes.append(f"{name}: new, {new}")
+        elif name in accepted:
+            notes.append(f"{name}: {old} -> {new if new is not None else 'gone'} (accepted)")
+        else:
+            problems.append(f"{name}: {old} -> {new if new is not None else 'gone'}; see sv_service")
+            inventory.setdefault("sv_service", {})[name] = int(old) if name == "Nice" else old
+    return notes, problems, inventory
+
+
+def _unit_value(value):
+    """Return a setting in one form: systemd shows 1000G as bytes and 2,3 as 2-3."""
+    value = str(value).strip()
+    size = re.fullmatch(r"(\d+)([KMGTP]?)", value)
+    if size:
+        return int(size[1]) * 1024 ** "_KMGTP".index(size[2] or "_")
+    if re.fullmatch(r"\d+(-\d+)?([ ,]+\d+(-\d+)?)*", value):
+        cpus = set()
+        for part in re.split(r"[ ,]+", value):
+            low, _, high = part.partition("-")
+            cpus.update(range(int(low), int(high or low) + 1))
+        return sorted(cpus)
+    return value
 
 
 def compare_sidecar(old, process, new, builder, accepted=()):

@@ -34,6 +34,14 @@ BOOST_KEYS = {"mint", "program", "source", "token_cli", "trees"}
 SOURCE_KEYS = {"build", "commits", "git", "native", "output", "packages", "programs"}
 SIDECAR_KEYS = {"binary", "capabilities", "config", "flags", "source", "start", "stop_post"}
 MERGED_KEYS = ("clusters", "flags", "options", "tpu_modes")
+# What sv_service may set in sv-validator.service, in a form systemd takes. Nice is checked as a number.
+SIZE = re.compile(r"\d+[KMGTP]?|infinity")
+SERVICE = {
+    "CPUAffinity": re.compile(r"\d+(-\d+)?([ ,]\d+(-\d+)?)*"),
+    "Nice": None,
+    "MemoryMax": SIZE,
+    "MemorySwapMax": SIZE,
+}
 
 
 class PlanError(Exception):
@@ -126,6 +134,7 @@ def resolve(node, clients, builders):
     xdp_flags = _xdp(node.get("xdp") or {}, client, params, cores, problems)
     _check_cores(cores, problems)
     _check_environment(node.get("environment") or {}, problems)
+    _check_service(node.get("service") or {}, problems)
 
     release = _release(node, client_name, client, builder, problems)
     tpu_flags = _tpu(node, client, builder, params, problems)
@@ -182,6 +191,7 @@ def resolve(node, clients, builders):
         if params.get("boost")
         else None,
         "sidecar_processes": {_process(d["sidecar"]): name for name, d in builders.items() if "sidecar" in d},
+        "service": {name: str(value) for name, value in (node.get("service") or {}).items()},
         "xdp": {**node["xdp"], "over_bonds": client.get("xdp_over_bonds", False)}
         if node.get("xdp")
         else None,
@@ -434,6 +444,17 @@ def _check_environment(environment, problems):
     problems.extend(
         f"sv_environment.{name} must be text, quote it" for name in environment.get("not_text", [])
     )
+
+
+def _check_service(service, problems):
+    for name, value in service.items():
+        if name not in SERVICE:
+            problems.append(f"sv_service: {name} is not one of {', '.join(SERVICE)}")
+        elif name == "Nice":
+            if not re.fullmatch(r"-?\d+", str(value)) or not -20 <= int(value) <= 19:
+                problems.append(f"sv_service.Nice must be a number from -20 to 19, got {value!r}")
+        elif not SERVICE[name].fullmatch(str(value)):
+            problems.append(f"sv_service.{name}: {value!r} is not a value systemd takes")
 
 
 def _release(node, name, client, builder, problems):

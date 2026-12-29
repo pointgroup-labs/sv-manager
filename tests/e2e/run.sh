@@ -328,7 +328,8 @@ IN
 
   sv migrate "" DRYRUN=1 && fail "differences were ignored"
   for text in 'sv_ledger_dir: /mnt/ledger' 'commission_bps: ' 'shred-receiver-address: 192.0.2.9:20000 64.130.53.76:8001' \
-    'no-port-check' 'sv_client: allnodes-harmonic' 'sv_builder: harmonic' 'cores: auto' 'variable METRICS'; do
+    'no-port-check' 'sv_client: allnodes-harmonic' 'sv_builder: harmonic' 'cores: auto' 'variable METRICS' \
+    'Nice: -5 -> gone' 'MemorySwapMax: 0 -> gone'; do
     grep -q -- "$text" "$work/out" || fail "report shows $text"
   done
   grep -q password "$work/out" && fail "the report shows a secret"
@@ -344,12 +345,10 @@ sv_builder: harmonic
 sv_builder_options: {region: slc, strategy: fifo}
 sv_xdp: {cores: auto}
 sv_environment: {METRICS: password}
+sv_service: {Nice: -5, MemorySwapMax: 0}
 sv_migrate_accept: [--no-port-check, --limit-blockstore-size]
 Y
   sv migrate "-e @$work/legacy.yml" DRYRUN=1 || fail "preview"
-  for text in 'has Nice -5, not carried over' 'has MemorySwapMax 0, not carried over'; do
-    grep -q -- "$text" "$work/out" || fail "preview reports $text"
-  done
   expect "the preview changes nothing" "$(old_pid) $(on ls /opt)" "$pid "
 
   on bash -c 'echo "[100, 100000]" > /tmp/leader-slots'
@@ -368,6 +367,7 @@ Y
 
   sv migrate "-e @$work/legacy.yml" || fail migrate
   expect "migrate keeps the voting identity" "$(state)" "inactive active $staked"
+  expect "and the settings of the old unit" "$(on systemctl show -P Nice sv-validator) $(on systemctl show -P MemorySwapMax sv-validator)" "-5 0"
   sleep 2
   expect "only the new scheduler runs" "$(schedulers) $(on systemctl is-enabled harmonic-scheduler || true)" "inactive active 1 disabled"
   on cat /tmp/harmonic-scheduler | grep -q -- '--strategy fifo' || fail "the strategy is kept"

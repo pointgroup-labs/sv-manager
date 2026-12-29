@@ -25,7 +25,8 @@ A rewrite. `make migrate` takes over a validator set up by v1; v1 stays at the t
 - `make vote-account` sets commission, collectors, BLS key and validator info from the inventory, and follows a new
   identity. The withdrawer signs on your machine or a Ledger, never on a server.
 - `sv_metrics_url` sends metrics to Grafana Cloud or any Prometheus. A dashboard and alert rules are in `monitoring/`.
-- XDP with `sv_xdp`, environment variables with `sv_environment`.
+- XDP with `sv_xdp`, environment variables with `sv_environment`, and the `Nice`, CPUs and memory limits of the
+  service with `sv_service`.
 - On mainnet, snapshots also come from [Snappie](https://snappie.sh), a known validator that only serves them.
 - `sv_patches` compiles the client with your own patches, next to the validator or on `sv_build_host`.
 - A misspelled variable, an identity exchanged by accident and an impossible setting are refused.

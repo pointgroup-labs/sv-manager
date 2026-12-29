@@ -16,8 +16,10 @@ options:
   sidecar_argv: {description: Flags of the planned builder's process., type: list, elements: str, default: []}
   sidecar_processes: {description: Known builder processes and their builders., type: dict, default: {}}
   environment: {description: SHA-256 of each planned environment variable., type: dict, default: {}}
+  service: {description: Planned settings of the validator's systemd service., type: dict, default: {}}
   accepted:
-    description: Intended differences, that is flags, variables, programs, client, version or xdp.
+    description: Intended differences, that is flags, variables, programs, unit settings, client, version or
+      xdp.
     type: list
     elements: str
     default: []
@@ -58,6 +60,7 @@ def main():
             "sidecar_argv": {"type": "list", "elements": "str", "default": []},
             "sidecar_processes": {"type": "dict", "default": {}},
             "environment": {"type": "dict", "default": {}},
+            "service": {"type": "dict", "default": {}},
             "accepted": {"type": "list", "elements": "str", "default": []},
         },
         supports_check_mode=True,
@@ -109,6 +112,10 @@ def main():
     for flag, values in parse(beside[0]["argv"]).items() if beside else ():
         if flag in TIP_FLAGS:
             flags.setdefault(flag, values)
+
+    def show(name):
+        return module.run_command(["systemctl", "show", "-P", name, old["unit"]])[1].strip()
+
     results = (
         *(
             compare_sidecar(
@@ -119,6 +126,7 @@ def main():
         compare_client(client, new, module.params["clients"], accepted),
         compare_environment(environment(old["pid"]), module.params["environment"], accepted),
         compare(flags, parse(module.params["argv"]), accepted, versions=(client[1], new[1])),
+        unit_settings(old["unit"], show, module.params["service"], accepted),
     )
     notes = [note for part in results for note in part[0]]
     problems = [problem for part in results for problem in part[1]]
@@ -127,11 +135,6 @@ def main():
     if user != module.params["user"]:
         problems.append(f"user: {user} -> {module.params['user']}")
         inventory["sv_user"] = user
-
-    def show(name):
-        return module.run_command(["systemctl", "show", "-P", name, old["unit"]])[1].strip()
-
-    notes += unit_settings(old["unit"], show)
     module.exit_json(
         changed=False,
         **result,

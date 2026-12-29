@@ -181,6 +181,7 @@ sv_tpu: {mode: custom, address: "192.0.2.20:8004", forwards_address: "192.0.2.20
 sv_client: allnodes-jito               # default: chosen by the builder
 sv_xdp: {cores: 3, zero_copy: true}    # send blocks through XDP; off unless set
 sv_environment: {RUST_LOG: info}       # values never show up in the output
+sv_service: {Nice: -5, MemorySwapMax: 0}  # CPUAffinity, Nice, MemoryMax or MemorySwapMax of the service
 ```
 
 | Client | |
