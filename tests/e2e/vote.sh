@@ -7,7 +7,7 @@ work=$(mktemp -d)
 port=${RPC_PORT:-18899}
 url=http://127.0.0.1:$port
 cleanup() {
-  [ -n "${validator:-}" ] && kill "$validator" 2>/dev/null && wait "$validator" 2>/dev/null
+  [ -n "${validator:-}" ] && kill "$validator" && wait "$validator" 2>/dev/null || true  # killed: 143
   rm -rf "$work"
 }
 trap cleanup EXIT
