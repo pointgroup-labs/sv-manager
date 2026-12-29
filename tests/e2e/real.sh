@@ -75,7 +75,8 @@ if [ "$builder" = harmonic ]; then
 fi
 
 if [ "$builder" = bam ]; then
-  # The admin RPC takes the switch before the snapshot is in, so this runs against the real client.
+  # The admin RPC takes the switch before the snapshot is in, once its socket is there (18 s was too early).
+  timeout 120 bash -c 'until sudo test -S /srv/solana/ledger/admin.rpc; do sleep 2; done' || { show; echo "FAIL bam: no admin RPC"; exit 1; }
   sv builder-stop "-e @$work/builder.yml" && sudo test -e /opt/sv-manager/bam-stopped || { show; echo "FAIL bam: builder-stop"; exit 1; }
   sv builder-start "-e @$work/builder.yml" && ! sudo test -e /opt/sv-manager/bam-stopped || { show; echo "FAIL bam: builder-start"; exit 1; }
   [ "$(restarts)" = 0 ] || { show; echo "FAIL bam: the switch restarted the validator"; exit 1; }

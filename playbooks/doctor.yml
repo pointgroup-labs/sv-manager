@@ -30,7 +30,7 @@
         local_rpc: "http://127.0.0.1:{{ sv_rpc_port }}"
         cluster_rpc: "{{ sv_cluster_rpc }}"
         paths: ["/", "{{ sv_root }}", "{{ sv_ledger_dir }}", "{{ sv_accounts_dir }}", "{{ sv_snapshots_dir }}", "{{ sv_log_dir }}"]
-        min_identity_sol: "{{ sv_plan.min_identity_sol }}"
+        min_identity_sol: "{{ sv_plan.min_identity_sol | default(omit, true) }}"  # ansible-core 2.18 renders None as text
       register: sv_doctor
 
     - name: Show it
