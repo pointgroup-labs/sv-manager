@@ -130,6 +130,10 @@
   ansible.builtin.include_tasks: sidecar.yml
   when: sv_plan.sidecar.source is defined
 
+- name: Build the claim program of BAM Boost
+  ansible.builtin.include_tasks: boost.yml
+  when: sv_plan.boost is not none
+
 - name: Remove what came from the build host
   ansible.builtin.file:
     path: "{{ sv_root }}/incoming"

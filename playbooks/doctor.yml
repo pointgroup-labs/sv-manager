@@ -31,6 +31,7 @@
         cluster_rpc: "{{ sv_cluster_rpc }}"
         paths: ["/", "{{ sv_root }}", "{{ sv_ledger_dir }}", "{{ sv_accounts_dir }}", "{{ sv_snapshots_dir }}", "{{ sv_log_dir }}"]
         min_identity_sol: "{{ sv_plan.min_identity_sol | default(omit, true) }}"  # ansible-core 2.18 renders None as text
+        bam_boost: "{{ sv_root ~ '/bam-boost/state.json' if sv_plan.boost is not none else '' }}"
       register: sv_doctor
 
     - name: Show it

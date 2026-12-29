@@ -43,9 +43,17 @@ def test_an_option_adds_its_flags_only_when_set(tmp_path):
     assert "--pinned" in plan([tmp_path], builder="mine", builder_options={"pin": "x"})["argv"]
 
 
+def test_the_boost_claim_is_planned_only_when_asked():
+    assert bam()["boost"] is None and plan()["boost"] is None
+    boost = bam(builder_options={"boost": True})["boost"]
+    assert boost["program"] == "BoostxbPp2ENYHGcTLYt1obpcY13HE4NojdqNWdzqSSb"
+    assert boost["source"]["commit"].startswith("1fbca8059eb1") and "{epoch}" in boost["trees"]
+
+
 @pytest.mark.parametrize(
     "changes, reason",
     [
+        ({"builder_options": {"boost": "yes"}}, "builder_options.boost must be of type bool"),
         ({"client_version": "4.5.0", "allow_untested": True}, "needs jito >=4.5.1"),
         ({"client": "firedancer"}, "does not support client firedancer"),
         ({"flags": {"--enable-scheduler-bindings": True}}, "cannot run with --enable-scheduler-bindings"),

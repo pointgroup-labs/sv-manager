@@ -13,12 +13,15 @@ import urllib.parse
 import urllib.request
 
 try:
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.bam_boost import unclaimed
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.solana import (
         IDENTITY_NOT_IN_SCHEDULE,
         RpcError,
         ask,
     )
 except ImportError:  # unit tests import the file directly
+    from bam_boost import unclaimed
+
     from solana import IDENTITY_NOT_IN_SCHEDULE, RpcError, ask
 
 # `make builder-stop` leaves the process id here; a validator started later has BAM on again.
@@ -183,6 +186,12 @@ def gauges(state):
     for name in ("stopped", "scheduled", "connected"):
         if state.get(name) is not None:
             lines += [f"# TYPE sv_bam_{name} gauge", f"sv_bam_{name} {int(state[name])}"]
+    left = unclaimed(state["boost"]) if state.get("boost") else None
+    if left:
+        values = (*left, state["boost"]["time"])
+        names = ("unclaimed_epochs", "unclaimed_lamports", "oldest_unclaimed_age_epochs")
+        for name, value in zip((*names, "run_timestamp_seconds"), values, strict=True):
+            lines += [f"# TYPE sv_bam_boost_{name} gauge", f"sv_bam_boost_{name} {value}"]
     return "\n".join(lines) + "\n"
 
 
@@ -201,6 +210,9 @@ def main(target, root, local_rpc, cluster_rpc, family, public_tpu=""):
             state.update(read_state(lambda m, p: ask(node, m, p), family == "firedancer", public_tpu))
         except (RpcError, StopIteration, KeyError) as error:
             print(error, file=sys.stderr)
+    boost = pathlib.Path(root, "bam-boost", "state.json")
+    if boost.exists():
+        state["boost"] = json.loads(boost.read_text())
     with open(f"{target}.new", "w") as file:
         os.fchmod(file.fileno(), 0o644)
         file.write(gauges(state))

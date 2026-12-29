@@ -87,7 +87,7 @@ sv_metrics_user: "123456"
 sv_metrics_token: "{{ lookup('env', 'GRAFANA_TOKEN') }}"
 ```
 
-A dashboard and 19 alert rules are included. [Set it up](docs/monitoring.md) in a few minutes.
+A dashboard and 20 alert rules are included. [Set it up](docs/monitoring.md) in a few minutes.
 
 ## AI agents
 
@@ -133,6 +133,10 @@ sv_builder: bam
   release 26.11.5 knows only Jito's old addresses, which end on 2027-02-01; FireBAM 26.12, so far a testnet release,
   follows the registry. Until then `make doctor` warns about it.
 - `make migrate` takes over a validator with `--bam-url`, and an old address becomes the registry.
+- `sv_builder_options: {boost: true}` claims the [BAM Boost](https://github.com/jito-foundation/jito-bam-boost-cli)
+  daily with Jito's own program, for every epoch still open, on the server where the staked identity votes. Jito takes
+  an epoch back after 20; of epoch 1108, one validator in six had not claimed its share 19 epochs later. The identity
+  signs, receives JitoSOL and pays the rent of each claim, 0.00045 SOL. `make doctor` and an alert report epochs left unclaimed.
 
 ### TPU address
 

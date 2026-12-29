@@ -33,6 +33,7 @@ sv() { make -s "$1" INVENTORY="$work/inventory/testnet.yml" ARGS="${2:-}"; }
 case $builder in
   gravity) options='{relay_addrs: ["tcp://192.0.2.1:12000"], connector_core: 2}' ;;
   harmonic) options='{region: slc}' ;;
+  bam) options='{boost: true}' ;;
   *) options='{}' ;;
 esac
 printf 'sv_builder: %s\nsv_builder_options: %s\nsv_client: %s\nsv_xdp: %s\n' "$builder" "$options" "$client" "${xdp:-{\}}" > "$work/builder.yml"
@@ -44,7 +45,7 @@ log=/var/log/sv-manager/validator.log
 show() { sudo tail -20 $log; sudo journalctl --no-pager -n 20 -u sv-validator; }
 restarts() { systemctl show --property NRestarts --value sv-validator; }
 sv deploy "-e @$work/builder.yml" || { show; exit 1; }
-sudo find /opt/sv-manager/releases -maxdepth 1 -name 'builder-*' -exec cp -p {} .sidecar-cache/ \;
+sudo find /opt/sv-manager/releases -maxdepth 1 \( -name 'builder-*' -o -name 'bam-boost-*' \) -exec cp -p {} .sidecar-cache/ \;
 echo "ok   $builder: the real client runs with the rendered flags"
 sv deploy "-e @$work/builder.yml" | tee "$work/second"
 grep -Eq 'changed=0 ' "$work/second" || { echo "FAIL $builder: second deploy changed something"; exit 1; }
@@ -81,6 +82,12 @@ if [ "$builder" = bam ]; then
   sv builder-start "-e @$work/builder.yml" && ! sudo test -e /opt/sv-manager/bam-stopped || { show; echo "FAIL bam: builder-start"; exit 1; }
   [ "$(restarts)" = 0 ] || { show; echo "FAIL bam: the switch restarted the validator"; exit 1; }
   echo "ok   bam: the real client turns BAM off and on again while it runs"
+  # A key that no tree lists stops the real claim program after it has read a published tree, before it sends anything.
+  sudo /opt/sv-manager/releases/bam-boost-* bam-boost merkle-distributor claim --network mainnet --epoch 1127 \
+    --rpc-url https://api.mainnet-beta.solana.com --signer "$work/keys/node/identity.json" --commitment confirmed \
+    --jito-bam-boost-program-id BoostxbPp2ENYHGcTLYt1obpcY13HE4NojdqNWdzqSSb > "$work/boost" 2>&1 || true
+  grep -q 'Claimant not found in tree' "$work/boost" || { cat "$work/boost"; echo "FAIL bam: the claim program"; exit 1; }
+  echo "ok   bam: the real claim program reads Jito's tree with the arguments sv-manager gives it"
 fi
 
 # `make hotswap` and `make activate` rely on this log line and on this flag.

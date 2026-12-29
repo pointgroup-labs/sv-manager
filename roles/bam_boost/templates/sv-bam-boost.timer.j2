@@ -1,0 +1,12 @@
+# Written by sv-manager
+[Unit]
+Description=Claim the BAM Boost daily
+
+[Timer]
+OnActiveSec=1min
+OnCalendar=daily
+RandomizedDelaySec=4h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

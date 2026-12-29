@@ -1,0 +1,16 @@
+# Written by sv-manager
+[Unit]
+Description=Claim the BAM Boost of the staked identity
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -E -s {{ sv_root }}/bam-boost/bam_boost.py --cli {{ sv_boost_binary }} --keypair {{ sv_staked_identity }} --staked {{ sv_staked_pubkey }} --rpc http://127.0.0.1:{{ sv_rpc_port }} --cluster {{ sv_cluster }} --program {{ sv_plan.boost.program }} --trees {{ sv_plan.boost.trees }} --state {{ sv_root }}/bam-boost/state.json
+User={{ sv_user }}
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths={{ sv_root }}/bam-boost
+PrivateTmp=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=

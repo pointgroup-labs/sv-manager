@@ -149,3 +149,10 @@ groups:
         annotations:
           summary: "{{ $labels.validator }}: BAM is off since `make builder-stop`"
           description: "`make builder-start` turns it on without a restart."
+      - alert: BamBoostUnclaimed
+        expr: sv_bam_boost_oldest_unclaimed_age_epochs >= 10 or time() - sv_bam_boost_run_timestamp_seconds > 3 * 86400
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.validator }}: its BAM Boost is not claimed"
+          description: "Jito takes an epoch back after 20. `journalctl -u sv-bam-boost` says why."

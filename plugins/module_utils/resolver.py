@@ -27,9 +27,10 @@ CLIENT_KEYS = {
     "tpu_modes", "warm_start", "xdp", "xdp_over_bonds",
 }  # fmt: skip
 BUILDER_KEYS = {
-    "chrony", "clients", "clusters", "config", "default_client", "dir", "flags", "forbidden_flags",
+    "boost", "chrony", "clients", "clusters", "config", "default_client", "dir", "flags", "forbidden_flags",
     "min_identity_sol", "options", "sidecar", "tpu_modes",
 }  # fmt: skip
+BOOST_KEYS = {"program", "source", "trees"}
 SOURCE_KEYS = {"build", "commits", "git", "native", "output", "packages", "programs"}
 SIDECAR_KEYS = {"binary", "capabilities", "config", "flags", "source", "start", "stop_post"}
 MERGED_KEYS = ("clusters", "flags", "options", "tpu_modes")
@@ -92,6 +93,7 @@ def resolve(node, clients, builders):
     builder = _pick("builder", node.get("builder"), builders)
     _check_definition("builder", node["builder"], builder, BUILDER_KEYS, ("default_client", "clients"))
     _check_definition("the sidecar of", node["builder"], builder.get("sidecar", {}), SIDECAR_KEYS, ())
+    _check_definition("the boost of", node["builder"], builder.get("boost", {}), BOOST_KEYS, ())
     client_name = node.get("client") or builder["default_client"]
     client = _inherit(_pick("client", client_name, clients), clients)
     family = client.setdefault("family", "agave")
@@ -118,7 +120,7 @@ def resolve(node, clients, builders):
         params.update(_options(owner, specs, given or {}, params, problems))
         cores.update({n: params.get(n) for n, spec in specs.items() if spec["type"] == "core"})
         for name, spec in specs.items():
-            if params.get(name) is not None:
+            if params.get(name) not in (None, False):
                 option_flags.update(spec.get("flags", {}))
 
     xdp_flags = _xdp(node.get("xdp") or {}, client, params, cores, problems)
@@ -174,6 +176,7 @@ def resolve(node, clients, builders):
         "warm_start": _warm_start(client, flags),
         "bam": _bam(flags, config),
         "sidecar": _sidecar(builder, params),
+        "boost": builder["boost"] if params.get("boost") else None,
         "sidecar_processes": {_process(d["sidecar"]): name for name, d in builders.items() if "sidecar" in d},
         "xdp": {**node["xdp"], "over_bonds": client.get("xdp_over_bonds", False)}
         if node.get("xdp")
@@ -360,8 +363,8 @@ def _options(owner, specs, given, params, problems):
             if spec.get("required"):
                 problems.append(f"{owner}.{name} is required")
             continue
-        kind = {"int": int, "core": int, "str": str, "list": list}[spec["type"]]
-        if not isinstance(value, kind) or isinstance(value, bool):
+        kind = {"int": int, "core": int, "str": str, "list": list, "bool": bool}[spec["type"]]
+        if not isinstance(value, kind) or (isinstance(value, bool) and kind is not bool):
             problems.append(f"{owner}.{name} must be of type {spec['type']}, got {value!r}")
         elif value not in (choices := _render(spec.get("choices", [value]), params)):
             problems.append(f"{owner}.{name} must be one of: {', '.join(choices)}, got {value!r}")

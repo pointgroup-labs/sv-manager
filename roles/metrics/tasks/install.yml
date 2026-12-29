@@ -127,7 +127,7 @@
     src: "{{ role_path }}/../../plugins/module_utils/{{ item }}"
     dest: "{{ sv_metrics_dir }}/{{ item }}"
     mode: "0644"
-  loop: [nvme.py, bam.py, solana.py]
+  loop: [nvme.py, bam.py, bam_boost.py, solana.py]
 
 - name: Write the units
   ansible.builtin.template:

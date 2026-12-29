@@ -10,6 +10,7 @@ A rewrite. `make migrate` takes over a validator set up by v1; v1 stays at the t
   `gravity`, `harmonic` and `bam`. Others are data files.
 - BAM through Jito's registry: `make deploy` checks that a node is near enough, `make status`, `make doctor` and the
   alerts tell a connected node from a spare that waits for leader slots, and `make migrate` replaces old addresses.
+- `sv_builder_options: {boost: true}` claims the BAM Boost of every open epoch daily, with Jito's own program.
 - For AI agents: `AGENTS.md`, the skill `operate-validator`, `OUTPUT=json` and `WAIT=0`.
 - `CONFIRM=<code>` runs exactly the change that `DRYRUN=1` showed. Mainnet requires it.
 - Fast restarts: the validator saves its state on every clean stop and starts from it without looking for a snapshot.

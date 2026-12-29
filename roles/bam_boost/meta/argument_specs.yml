@@ -1,0 +1,5 @@
+---
+argument_specs:
+  main:
+    short_description: Claim the BAM Boost of the staked identity daily, when the builder option boost is on
+    options: {}

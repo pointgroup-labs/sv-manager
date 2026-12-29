@@ -49,7 +49,7 @@
       ansible.builtin.include_role:
         name: "{{ item }}"
         public: true
-      loop: [host, release, keys, bundle]
+      loop: [host, release, keys, bundle, bam_boost]
 
     # The unstaked identity cannot vote, so the first start needs no decision.
     - name: Start a new validator

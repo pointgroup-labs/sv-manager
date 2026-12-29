@@ -1,0 +1,53 @@
+---
+- name: Claim BAM Boost
+  when: sv_plan.boost is not none
+  block:
+    - name: Create its directory
+      ansible.builtin.file:
+        path: "{{ sv_root }}/bam-boost"
+        state: directory
+        owner: "{{ sv_user }}"
+        mode: "0755"
+
+    - name: Copy the claim script
+      ansible.builtin.copy:
+        src: "{{ role_path }}/../../plugins/module_utils/{{ item }}"
+        dest: "{{ sv_root }}/bam-boost/{{ item }}"
+        mode: "0644"
+      loop: [bam_boost.py, solana.py]
+
+    - name: Write its units
+      ansible.builtin.template:
+        src: "{{ item }}.j2"
+        dest: "/etc/systemd/system/{{ item }}"
+        mode: "0644"
+      loop: [sv-bam-boost.service, sv-bam-boost.timer]
+      register: sv_boost_units
+
+    - name: Start the daily claim
+      ansible.builtin.systemd_service:
+        name: sv-bam-boost.timer
+        state: started
+        enabled: true
+        daemon_reload: "{{ sv_boost_units is changed }}"
+      when: not ansible_check_mode
+
+- name: Remove the claim from a validator without it
+  when: sv_plan.boost is none
+  block:
+    - name: Stop it
+      ansible.builtin.systemd_service:
+        name: sv-bam-boost.timer
+        state: stopped
+        enabled: false
+      register: sv_boost_stopped
+      failed_when: sv_boost_stopped is failed and 'Could not find the requested service' not in sv_boost_stopped.msg | default('')
+
+    - name: Remove its files
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/sv-bam-boost.service
+        - /etc/systemd/system/sv-bam-boost.timer
+        - "{{ sv_root }}/bam-boost"

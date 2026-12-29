@@ -950,9 +950,57 @@ PY
   judged bam=problem
   step "a leader without BAM is a problem"
 
-  docker cp -q plugins/module_utils/bam.py "$name:/tmp/bam.py" && docker cp -q plugins/module_utils/solana.py "$name:/tmp/solana.py"
+  for file in bam.py bam_boost.py solana.py; do docker cp -q "plugins/module_utils/$file" "$name:/tmp/$file"; done
   on python3 -E -s /tmp/bam.py /tmp/bam.prom /opt/sv-manager http://127.0.0.1:8899 http://127.0.0.1:8900 agave
   expect "the collector writes the state" "$(on grep -v '#' /tmp/bam.prom | tr '\n' ' ')" "sv_bam_stopped 0 sv_bam_scheduled 1 sv_bam_connected 0 "
+
+  # BAM Boost with a stand-in for Jito's claim program, which may write only where its sandbox lets it.
+  on bash -ec 'mkdir /srv/stub-boost && cd /srv/stub-boost && git init -q
+cat > boost-cli <<"S"
+#!/bin/bash
+log=/opt/sv-manager/bam-boost
+echo "$*" >> $log/calls
+epoch=$(sed -n "s/.*--epoch \([0-9-]*\).*/\1/p" <<< "$*")
+[ -e /srv/boost-fail ] && { echo "Error: blockhash not found" >&2; exit 1; }
+grep -qx -- "$epoch" $log/claimed 2>/dev/null && { echo "Error: subsidy for this epoch has already been claimed." >&2; exit 1; }
+echo "$epoch" >> $log/claimed
+S
+chmod +x boost-cli && git add . && git -c user.name=t -c user.email=t@t commit -qm x && git tag v1 && chmod -R a+rX .'
+  staked=$(tests/e2e/stub/bin/solana-keygen pubkey "$work/keys/node/identity.json")
+  on bash -c "for e in 0 1; do mkdir -p /srv/registry/trees/testnet/\$e
+echo '[{\"pubkey\": \"Other\", \"amount\": 1}, {\"pubkey\": \"$staked\", \"amount\": 7}]' > /srv/registry/trees/testnet/\$e/merkle_tree.json; done"
+  mkdir -p "$work/builders/bam"
+  python3 - "$work/builders/bam/builder.yaml" <<'PY'
+import sys, yaml
+bam = yaml.safe_load(open("builders/bam/builder.yaml"))
+bam["boost"]["source"].update(git="/srv/stub-boost", commit="v1", build="mkdir -p target/release && cp boost-cli target/release/jito-bam-boost-cli")
+bam["boost"]["trees"] = "http://127.0.0.1:8902/trees/{cluster}/{epoch}/merkle_tree.json"
+yaml.safe_dump(bam, open(sys.argv[1], "w"))
+PY
+  cp "$work/builder.yml" "$work/without-boost.yml"
+  cat > "$work/builder.yml" <<B
+sv_builder: bam
+sv_builder_paths: ["$PWD/builders", "$work/builders"]
+sv_builder_options: {registry_url: "http://127.0.0.1:8902/v1/nodes", boost: true}
+B
+  sv deploy "-e @$work/builder.yml" || fail "deploy with boost"
+  boost() { on systemctl start sv-bam-boost.service; }
+  boost || { on journalctl -u sv-bam-boost --no-pager | tail; fail "the claim"; }
+  expect "boost claims each open epoch whose tree lists the identity" "$(on sort -u /opt/sv-manager/bam-boost/claimed | tr '\n' ' ')" "0 1 "
+  on grep -qF -- "--network testnet --epoch 1 --rpc-url http://127.0.0.1:8899 --signer /etc/sv-manager/keys/staked.json --commitment confirmed --jito-bam-boost-program-id BoostxbPp2ENYHGcTLYt1obpcY13HE4NojdqNWdzqSSb" /opt/sv-manager/bam-boost/calls || fail "the arguments of Jito's example"
+  boost || fail "a second claim"
+  judged "bam boost=ok"
+  step "a second run finds the epochs claimed"
+  on touch /srv/boost-fail
+  boost && fail "a failed claim went unnoticed"
+  judged "bam boost=warning"
+  on python3 -E -s /tmp/bam.py /tmp/bam.prom /opt/sv-manager http://127.0.0.1:8899 http://127.0.0.1:8900 agave
+  expect "a failed claim is a warning, and the collector counts it" "$(on grep '^sv_bam_boost_unclaimed' /tmp/bam.prom | tr '\n' ' ')" \
+    "sv_bam_boost_unclaimed_epochs 2 sv_bam_boost_unclaimed_lamports 14 "
+  cp "$work/without-boost.yml" "$work/builder.yml"
+  sv deploy "-e @$work/builder.yml" || fail "deploy without boost"
+  on test -e /etc/systemd/system/sv-bam-boost.timer && fail "the claim stays after it was turned off"
+  step "turning boost off removes the claim"
 }
 
 "$scenario"

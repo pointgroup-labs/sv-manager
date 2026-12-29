@@ -1,0 +1,38 @@
+---
+- name: Name the claim program of BAM Boost
+  ansible.builtin.set_fact:
+    sv_boost_binary: "{{ sv_root }}/releases/bam-boost-{{ sv_plan.boost.source.commit[:12] }}"
+
+- name: Look for it
+  ansible.builtin.stat:
+    path: "{{ sv_boost_binary }}"
+  register: sv_boost
+
+- name: Tell what the preview leaves out
+  ansible.builtin.debug:
+    msg: "The deploy compiles {{ sv_plan.boost.source.git }} at {{ sv_plan.boost.source.commit[:12] }}, which takes minutes."
+  when: not sv_boost.stat.exists and ansible_check_mode
+
+- name: Install it
+  when: not sv_boost.stat.exists and not ansible_check_mode
+  block:
+    - name: Compile it
+      ansible.builtin.include_tasks: build.yml
+      vars:
+        sv_build:
+          id: "{{ sv_boost_binary | basename }}"
+          name: bam-boost
+          git: "{{ sv_plan.boost.source.git }}"
+          commit: "{{ sv_plan.boost.source.commit }}"
+          script: "{{ sv_plan.boost.source.build }}"
+          artifacts: ["{{ sv_plan.boost.source.artifact }}"]
+          packages: "{{ sv_build_packages }}"
+          patches: []
+          free_gb: 0
+
+    - name: Put it in place
+      ansible.builtin.copy:
+        src: "{{ sv_built_dir }}/{{ sv_plan.boost.source.artifact | basename }}"
+        dest: "{{ sv_boost_binary }}"
+        remote_src: true
+        mode: "0755"

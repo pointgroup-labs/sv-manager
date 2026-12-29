@@ -2,9 +2,11 @@
 """Judge the state of one node: what already costs rewards, and what soon will."""
 
 import datetime
+import json
 import os
 import pathlib
 import re
+import time
 
 DOCUMENTATION = r"""
 module: doctor
@@ -20,12 +22,14 @@ options:
   cluster_rpc: {description: RPC of the cluster., type: str, required: true}
   paths: {description: Directories whose disks must not fill up., type: list, elements: path, required: true}
   min_identity_sol: {description: What the block builder asks to keep on the identity., type: float}
+  bam_boost: {description: State of the daily BAM Boost claim; empty when it is off., type: path}
 author: Point Group Labs (@pointgroup-labs)
 """
 
 try:
     from ansible.module_utils.basic import AnsibleModule
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.bam import LEGACY_END, is_legacy
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.bam_boost import unclaimed
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.foreign import pubkey
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.nvme import (
         controllers,
@@ -42,6 +46,7 @@ try:
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.solana import RpcError, rpc
 except ImportError:  # unit tests import the file directly
     from bam import LEGACY_END, is_legacy
+    from bam_boost import unclaimed
     from nvme import controllers, health, read_log
 
     from foreign import pubkey
@@ -146,6 +151,29 @@ def check_identity_balance(lamports, minimum_sol=None):
     if lamports < LOW_IDENTITY:
         return "warning", f"the identity holds {sol(lamports)}. It pays for transactions such as tip accounts"
     return "ok", f"the identity holds {sol(lamports)}"
+
+
+def read_json(path):
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def check_boost(state, now):
+    if state is None:
+        return "warning", "the BAM Boost claim has not run yet; `journalctl -u sv-bam-boost` says why"
+    left = unclaimed(state)
+    if left is None:
+        return "ok", "BAM Boost is claimed by the server where the staked identity votes"
+    days = (now - state["time"]) // 86400
+    if days >= 3:
+        return "warning", f"the BAM Boost claim ran {days} days ago. `journalctl -u sv-bam-boost` says why"
+    epochs, lamports, age = left
+    if epochs:
+        return "problem" if age >= 10 else "warning", (
+            f"BAM Boost of {epochs} epochs, {lamports / 1e9:.3f} JitoSOL, is not claimed; Jito takes "
+            f"an epoch back after 20. `journalctl -u sv-bam-boost` says why"
+        )
+    total = sum(e["lamports"] for e in state["epochs"])
+    return "ok", f"BAM Boost of {len(state['epochs'])} open epochs is claimed, {total / 1e9:.3f} JitoSOL"
 
 
 def check_bam(state, today):
@@ -293,6 +321,7 @@ def main():
             "cluster_rpc": {"type": "str", "required": True},
             "paths": {"type": "list", "elements": "path", "required": True},
             "min_identity_sol": {"type": "float"},
+            "bam_boost": {"type": "path"},
         },
         supports_check_mode=True,
     )
@@ -386,6 +415,9 @@ def main():
         checks.insert(1, ("sidecar", lambda: check_sidecar(status["sidecar"], enabled(SIDECAR))))
     if "bam" in status or "bam" in status["errors"]:
         checks.insert(1, ("bam", lambda: check_bam(known(status, "bam")["bam"], datetime.date.today())))
+    if module.params["bam_boost"]:
+        boost = pathlib.Path(module.params["bam_boost"])
+        checks.append(("bam boost", lambda: check_boost(read_json(boost), int(time.time()))))
     for device in controllers():
         name = os.path.basename(device)
         checks.append((f"disk {name}", lambda device=device, name=name: check_wear(name, read_log(device))))

@@ -14,7 +14,7 @@ A builder file can hold:
 |---|---|
 | `default_client` | Client used when the host does not set `sv_client` |
 | `clients` | Clients and versions it works with, such as `{jito: ">=4.5.0,<4.6.0"}` |
-| `options` | Settings for `sv_builder_options`: `type` (`int`, `str`, `list`, or `core` for a CPU core of its own), `required`, `default`, `min`, `max`, `choices`, and `flags` that the setting adds when it is given |
+| `options` | Settings for `sv_builder_options`: `type` (`int`, `str`, `bool`, `list`, or `core` for a CPU core of its own), `required`, `default`, `min`, `max`, `choices`, and `flags` that the setting adds when it is given |
 | `clusters` | Values that differ between testnet and mainnet |
 | `flags` | Validator flags; `"{name}"` takes an option or cluster value, `true` is a bare flag |
 | `chrony` | Time settings the builder asks for, a file that replaces `/etc/chrony/chrony.conf` (a backup is kept) |
@@ -23,6 +23,7 @@ A builder file can hold:
 | `min_identity_sol` | What the identity should hold; `make doctor` warns below it |
 | `tpu_modes` | Allowed values of `sv_tpu.mode` |
 | `sidecar` | The process to run next to the validator: `source` to build or `binary` in the client's release, `config`, `flags`, `capabilities`, `start` and `stop_post` commands |
+| `boost` | BAM only: the `source` of Jito's claim program, its `program` id and the URL of its `trees`; the option `boost` turns the daily claim on |
 
 If the sidecar changes the advertised TPU address, give it a `stop_post` command that restores
 the validator's own, unless the validator does so by itself, as with Harmonic. systemd runs it after
