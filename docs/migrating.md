@@ -45,5 +45,5 @@ deleted. Going back to an older client version can fail if that version cannot r
 - Not yet supported: Firedancer, and validators with Rakurai. A validator with BAM needs `sv_builder: bam`;
   its old address becomes Jito's registry.
 - Move one release at a time: migrate with the client version you run, then upgrade.
-- Settings of the old systemd unit, such as `CPUAffinity` or `ExecStartPre`, are reported, not copied.
+- Settings of the old systemd unit, such as `CPUAffinity`, `Nice` or `ExecStartPre`, are reported, not copied.
 - Other services and scripts that name the old service keep pointing at it. Check them first.

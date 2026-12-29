@@ -38,20 +38,13 @@ try:
         processes,
         pubkey,
         sidecars,
+        unit_settings,
         units,
     )
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.service import VALIDATOR, run_as_owner
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.solana import RpcError, rpc
 except ImportError:  # ansible-doc and linters read the file outside of Ansible
     pass
-
-NOT_CARRIED = (
-    "CPUAffinity",
-    "ExecStartPre",
-    "ExecStartPost",
-    "BoundBy",
-    "ConsistsOf",
-)
 
 
 def main():
@@ -134,11 +127,11 @@ def main():
     if user != module.params["user"]:
         problems.append(f"user: {user} -> {module.params['user']}")
         inventory["sv_user"] = user
-    for name in NOT_CARRIED:
-        command = ["systemctl", "show", "--property", name, "--value", old["unit"]]
-        value = module.run_command(command)[1].strip()
-        if value:
-            notes.append(f"{old['unit']} has {name} {value}, not carried over")
+
+    def show(name):
+        return module.run_command(["systemctl", "show", "-P", name, old["unit"]])[1].strip()
+
+    notes += unit_settings(old["unit"], show)
     module.exit_json(
         changed=False,
         **result,

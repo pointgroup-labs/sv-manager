@@ -62,6 +62,17 @@ TIP_FLAGS = (
     "--merkle-root-upload-authority",
 )
 ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+# Settings of the old unit that sv-validator.service lacks, as `systemctl show` gives them when unset.
+UNIT_SETTINGS = {
+    "CPUAffinity": "",
+    "ExecStartPre": "",
+    "ExecStartPost": "",
+    "BoundBy": "",
+    "ConsistsOf": "",
+    "Nice": "0",
+    "MemoryMax": "infinity",
+    "MemorySwapMax": "infinity",
+}
 
 
 def processes(proc="/proc"):
@@ -185,6 +196,15 @@ def identify(image, reported, clients):
     return client, version
 
 
+def unit_settings(unit, show):
+    """Return a note for each setting of `unit` that is lost; `show(name)` reads one from systemd."""
+    return [
+        f"{unit} has {name} {value}, not carried over"
+        for name, unset in UNIT_SETTINGS.items()
+        if (value := show(name)) != unset
+    ]
+
+
 def compare_sidecar(old, process, new, builder, accepted=()):
     """Like `compare`, for a builder's process. The plan runs `process` with the command line `new`."""
     if old["name"] != process:
@@ -242,6 +262,7 @@ def compare_environment(old, new, accepted=()):
             notes.append(f"{change} (accepted)")
         else:
             problems.append(f"{change}; its value belongs in sv_environment")
+    notes += [f"environment variable {name}: new" for name in sorted(set(new) - set(old))]
     return notes, problems, {}
 
 

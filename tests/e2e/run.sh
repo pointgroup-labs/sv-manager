@@ -300,6 +300,8 @@ Environment="PATH=/usr/bin:/bin:/home/solana/bin" "METRICS=password"
 ExecStart=/home/solana/start-agave.sh
 Restart=always
 RestartSec=1
+Nice=-5
+MemorySwapMax=0
 [Install]
 WantedBy=multi-user.target
 S
@@ -345,6 +347,9 @@ sv_environment: {METRICS: password}
 sv_migrate_accept: [--no-port-check, --limit-blockstore-size]
 Y
   sv migrate "-e @$work/legacy.yml" DRYRUN=1 || fail "preview"
+  for text in 'has Nice -5, not carried over' 'has MemorySwapMax 0, not carried over'; do
+    grep -q -- "$text" "$work/out" || fail "preview reports $text"
+  done
   expect "the preview changes nothing" "$(old_pid) $(on ls /opt)" "$pid "
 
   on bash -c 'echo "[100, 100000]" > /tmp/leader-slots'

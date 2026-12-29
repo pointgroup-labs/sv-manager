@@ -4,6 +4,7 @@ import json
 import pytest
 
 from foreign import (
+    UNIT_SETTINGS,
     compare,
     compare_client,
     compare_environment,
@@ -13,6 +14,7 @@ from foreign import (
     processes,
     pubkey,
     sidecars,
+    unit_settings,
     units,
     xdp,
 )
@@ -198,6 +200,8 @@ def test_environment_is_compared_without_showing_values():
     assert not notes and len(problems) == 2 and "secret" not in str(problems)
     notes, problems, _ = compare_environment(old, new, ["TOKEN", "GONE"])
     assert len(notes) == 2 and not problems
+    notes, problems, _ = compare_environment(old, {**new, "ADDED": digest("secret")})
+    assert notes == ["environment variable ADDED: new"] and len(problems) == 2
 
 
 def test_pubkey(tmp_path):
@@ -323,3 +327,12 @@ def test_going_back_a_release_line_is_slow(tmp_path, old, new, back):
 def test_a_validator_of_another_tool_has_no_known_release(tmp_path):
     (tmp_path / "start.sh").write_text("exec /x")
     assert goes_back({"program": "/usr/bin/agave-validator", "argv": []}, tmp_path) == ""
+
+
+def test_only_unit_settings_that_differ_from_systemd_defaults_are_reported():
+    shown = {"Nice": "-5", "MemorySwapMax": "0", "MemoryMax": "infinity", "CPUAffinity": ""}
+    notes = unit_settings("old.service", lambda name: shown.get(name, UNIT_SETTINGS[name]))
+    assert notes == [
+        "old.service has Nice -5, not carried over",
+        "old.service has MemorySwapMax 0, not carried over",
+    ]
