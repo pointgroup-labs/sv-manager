@@ -1,0 +1,5 @@
+---
+argument_specs:
+  main:
+    short_description: Install and stage what the inventory says; start only a validator that never ran
+    options: {}
