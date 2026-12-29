@@ -25,6 +25,9 @@ def value(flag):
 
 ledger = pathlib.Path(value("--ledger"))
 running = ledger / "running-identity"
+# Like the real one: a command for the running validator drops root's capabilities and cannot enter its ledger.
+if os.geteuid() == 0 and {"set-bam-config", "contact-info", "set-identity", "exit"} & set(argv):
+    sys.exit(f"admin rpc error: Client error: {ledger}/admin.rpc does not exist")
 
 
 def pubkey(path):

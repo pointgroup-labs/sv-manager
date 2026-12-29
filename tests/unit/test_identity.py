@@ -1,5 +1,7 @@
 import json
+import pwd
 
+import identity
 import pytest
 from identity import Agave, Firedancer, Unknown
 
@@ -150,3 +152,20 @@ def test_only_a_missing_method_is_asked_elsewhere():
     code = None
     with pytest.raises(RpcError):
         ask(node, "getVoteAccounts", call=call)
+
+
+def test_root_asks_the_validator_as_its_owner(monkeypatch):
+    calls = []
+
+    class Recorder:
+        def run_command(self, command):
+            calls.append(command)
+            return 0, "", ""
+
+    argv = ["--ledger", "/l", "--identity", "/k/i.json"]
+    process = {"program": "/r/agave-validator", "argv": argv, "uid": 1}
+    monkeypatch.setattr(identity.os, "geteuid", lambda: 0)
+    asked = ["set-bam-config", "--bam-url"]
+    Agave(Recorder(), process).run(*asked)
+    assert calls[0][:4] == ["runuser", "-u", pwd.getpwuid(1).pw_name, "--"]
+    assert calls[0][4:] == ["timeout", "20", "/r/agave-validator", "--ledger", "/l", *asked]

@@ -3,6 +3,7 @@
 import json
 import mmap
 import os
+import pwd
 import re
 import time
 
@@ -60,7 +61,11 @@ class Validator:
             self.staked, self.unstaked = f"{keys}/staked.json", f"{keys}/unstaked.json"
 
     def run(self, *arguments):
-        code, output, error = self.module.run_command(["timeout", "20", *self.command(*arguments)])
+        command = ["timeout", "20", *self.command(*arguments)]
+        if os.geteuid() == 0 and self.process["uid"] != 0:
+            # Agave's client drops root's capabilities, and then cannot enter the owner's ledger (mode 0750).
+            command = ["runuser", "-u", pwd.getpwuid(self.process["uid"]).pw_name, "--", *command]
+        code, output, error = self.module.run_command(command)
         if code == 124:
             raise Unknown(f"no answer to `{arguments[0]}` within 20 s")
         return code, output, error
