@@ -1,0 +1,36 @@
+---
+# Runs on this machine only, which holds the keys. The withdrawer signs here and never reaches a server.
+- name: Bring the vote account in line with the inventory
+  hosts: all
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Refuse unknown settings
+      pointgroup.sv_manager.names:
+
+    - name: Require NODE when there is a choice
+      ansible.builtin.assert:
+        that: ansible_limit is defined or groups['all'] | length == 1
+        fail_msg: "Name the host with NODE=<name>, or NODE=all for every host, one after another: {{ groups['all'] | join(', ') }}."
+        quiet: true
+      run_once: true
+      vars: {sv_refusal: needs_node}
+
+    - name: Require a confirmation to change mainnet
+      ansible.builtin.assert:
+        that: sv_cluster != 'mainnet' or ansible_check_mode or sv_confirm is defined
+        fail_msg: "{{ inventory_hostname }} is on mainnet. Preview with DRYRUN=1, which ends with a code, then repeat with CONFIRM=<code>."
+        quiet: true
+      vars: {sv_refusal: needs_confirm}
+
+    - name: Resolve the settings
+      ansible.builtin.include_role:
+        name: plan
+        public: true
+
+    - name: Change the vote account
+      ansible.builtin.include_role:
+        name: vote_account
+
+- name: Tell how to confirm the preview
+  ansible.builtin.import_playbook: preview.yml

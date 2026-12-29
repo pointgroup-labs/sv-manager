@@ -114,13 +114,24 @@ def check_votes(status):
 
 
 def check_keys(vote, epoch, staked, voters):
-    """The vote account must know the keys this host votes with."""
+    """The vote account must know the keys this host votes with, and its withdrawer must stay away."""
     if vote["nodePubkey"] != staked:
-        return "problem", f"the vote account belongs to {vote['nodePubkey']}, the identity here is {staked}"
+        return "problem", (
+            f"the vote account belongs to {vote['nodePubkey']}, the identity here is {staked}; "
+            "`make vote-account` gives it to this identity"
+        )
     valid = [entry for entry in vote["authorizedVoters"] if entry["epoch"] <= epoch]
     voter = max(valid or vote["authorizedVoters"], key=lambda entry: entry["epoch"])["authorizedVoter"]
     if voter not in voters:
-        return "problem", f"the vote account accepts votes from {voter}, a key this node does not use"
+        return "problem", (
+            f"the vote account accepts votes from {voter}, a key this node does not use; "
+            "`make vote-account` lets the identity vote"
+        )
+    if vote["authorizedWithdrawer"] in voters | {staked}:
+        return "warning", (
+            "the withdrawer is a key of this server, so whoever takes the server can take the vote account's "
+            "SOL. Give it to a key that stays offline: `solana vote-authorize-withdrawer-checked`"
+        )
     return "ok", "the vote account belongs to this identity and accepts its votes"
 
 
@@ -129,7 +140,7 @@ def check_admission(vote, lamports, rent, epoch):
     if not vote.get("blsPubkeyCompressed"):
         return "problem", (
             f"the vote account has no BLS key. Without one it earns nothing from epoch {epoch + 2} on; "
-            "set it with `solana vote-authorize-voter-checked`"
+            "set it with `make vote-account`"
         )
     spare = lamports - rent - int(vote.get("pendingDelegatorRewards") or 0)
     epochs = max(0, spare // ADMISSION_FEE)

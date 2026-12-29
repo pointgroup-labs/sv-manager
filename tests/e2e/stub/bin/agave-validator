@@ -112,6 +112,7 @@ class Rpc(http.server.BaseHTTPRequestHandler):
         me = {"pubkey": identity, "gossip": "10.0.0.1:8001", "tpuQuic": "192.0.2.50:8009" if bam else "10.0.0.1:8009",
               "tpuForwardsQuic": "10.0.0.1:8010", "version": "4.5.1", "clientId": "JitoLabs"}
         vote = {"nodePubkey": staked, "authorizedVoters": [{"epoch": 1, "authorizedVoter": staked}],
+                "authorizedWithdrawer": "Withdrawer111111111111111111111111111111111",
                 "blsPubkeyCompressed": "bls", "pendingDelegatorRewards": "0"}
         result = {"getHealth": "ok", "getSlot": slot, "getGenesisHash": "G",
                   "getIdentity": {"identity": identity}, "getClusterNodes": [me],

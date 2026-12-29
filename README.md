@@ -67,6 +67,7 @@ Already running a validator? [Take it over](docs/migrating.md) with `make migrat
 | `make hotswap` | Moves voting to this host from the one that votes now, within a second |
 | `make status` | Shows service, identity, sync, votes and TPU |
 | `make doctor` | Finds what costs the validator its rewards, or soon will: an empty vote account, a missing BLS key, skipped blocks, an old version, a full or worn disk, a wrong clock |
+| `make vote-account` | Sets commission, collectors, BLS key and validator info as the inventory says, from your machine |
 | `make migrate` | Takes over a validator that another tool installed |
 | `make migrate-back` | Returns to the service that ran before |
 | `make builder-stop` | Stops the block builder, its sidecar or BAM; the validator keeps running |
@@ -76,6 +77,26 @@ Already running a validator? [Take it over](docs/migrating.md) with `make migrat
 one after another. Every command can be repeated. `ENV=mainnet` switches from testnet, and
 changes there need a preview first: `DRYRUN=1` shows what would change and ends with a code, and
 `CONFIRM=<code>` does exactly that.
+
+## Vote account
+
+`make vote-account` brings the vote account in line with the inventory. It runs on your machine with Agave's CLI 4.1 or
+newer, and does not contact the server:
+
+```yaml
+sv_vote:
+  inflation_rewards_commission_bps: 500   # 5 %
+  block_revenue_collector: vote_account   # block fees help pay its 0.8 SOL per epoch
+sv_validator_info: {name: My validator, website: "https://example.com"}
+```
+
+- The vote account belongs to the identity in `keys/`, which votes with its BLS key. After you change the identity,
+  `make vote-account` moves the vote account, the voter and the block fees to the new one. Since SIMD-0232 the fees
+  no longer follow the identity on their own. The voter can change once per epoch; a second change waits.
+- Commission and collectors need the withdrawer: `ARGS='-e sv_withdrawer=usb://ledger'` or a keypair file on your
+  machine. It never goes to a server. The identity signs the rest and pays the fees.
+- Settings you leave out stay as they are. `DRYRUN=1` lists each step with its `solana` command.
+- A commission on block fees needs SIMD-0123, which no cluster has activated yet. Until then it is refused.
 
 ## Monitoring
 

@@ -32,6 +32,7 @@ and ask again if the preview differs.
 | What is wrong with a host, or soon will be | `make doctor`; `refused` with the reason `unhealthy` means it found something |
 | Install, upgrade, change a setting | `make deploy`, which never restarts a running validator, then `make restart` |
 | Undo the last `make restart` when the new release or settings misbehave | `make rollback` |
+| Change commission, collectors or validator info, register the BLS key, or follow a new identity on the vote account | `sv_vote`, `sv_validator_info` in the inventory, then `make vote-account` with `sv_withdrawer` |
 | First start of voting | `make activate` |
 | Move voting to a second server that has caught up | `make hotswap NODE=<the host that should vote>` |
 | Replace a voting server that is dead | `make activate NODE=<the second server>` |

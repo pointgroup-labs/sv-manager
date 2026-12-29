@@ -4,8 +4,8 @@
 
 A rewrite. `make migrate` takes over a validator set up by v1; v1 stays at the tag `latest`.
 
-- `make deploy`, `activate`, `restart`, `rollback`, `hotswap`, `status`, `doctor`, `migrate`, `migrate-back`, `builder-stop` and
-  `builder-start`.
+- `make deploy`, `activate`, `restart`, `rollback`, `hotswap`, `status`, `doctor`, `vote-account`, `migrate`, `migrate-back`,
+  `builder-stop` and `builder-start`.
 - Clients `jito`, `allnodes-jito`, `allnodes-harmonic`, `firedancer` and `firebam`; block builders `native`, `jito`,
   `gravity`, `harmonic` and `bam`. Others are data files.
 - BAM through Jito's registry: `make deploy` checks that a node is near enough, `make status`, `make doctor` and the
@@ -19,6 +19,8 @@ A rewrite. `make migrate` takes over a validator set up by v1; v1 stays at the t
 - `make hotswap` moves voting to a second server within a second, together with the votes already cast.
 - `make activate` replaces a dead server even without its vote history, once old votes no longer matter.
 - `make doctor` finds what costs a validator its rewards, or soon will, and exits with an error if it finds a problem.
+- `make vote-account` sets commission, collectors, BLS key and validator info from the inventory, and follows a new
+  identity. The withdrawer signs on your machine or a Ledger, never on a server.
 - `sv_metrics_url` sends metrics to Grafana Cloud or any Prometheus. A dashboard and alert rules are in `monitoring/`.
 - XDP with `sv_xdp`, environment variables with `sv_environment`.
 - On mainnet, snapshots also come from [Snappie](https://snappie.sh), a known validator that only serves them.

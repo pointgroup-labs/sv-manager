@@ -1,0 +1,27 @@
+---
+argument_specs:
+  main:
+    short_description: Bring the vote account in line with the inventory, from this machine
+    options:
+      sv_vote:
+        type: dict
+        default: {}
+        description: What the vote account holds. Fields left out stay as they are.
+        options:
+          inflation_rewards_commission_bps: {type: int, description: "Commission on inflation rewards, 0 to 10000."}
+          block_revenue_commission_bps: {type: int, description: "Commission on the fees of its blocks; needs SIMD-0123 on the cluster."}
+          inflation_rewards_collector: {type: str, description: "Where the commission on inflation rewards goes: an address, vote_account or identity."}
+          block_revenue_collector: {type: str, description: "Where the fees of its blocks go: an address, vote_account or identity."}
+      sv_validator_info:
+        type: dict
+        default: {}
+        description: What explorers show of the validator, published with its identity.
+        options:
+          name: {type: str, description: "Up to 80 bytes."}
+          website: {type: str, description: "A URL of up to 80 bytes."}
+          icon_url: {type: str, description: "A URL of up to 80 bytes."}
+          details: {type: str, description: "Up to 300 bytes."}
+      sv_withdrawer:
+        type: str
+        default: ""
+        description: The vote account's withdrawer on this machine, a keypair file or usb://ledger. It never goes to a server.

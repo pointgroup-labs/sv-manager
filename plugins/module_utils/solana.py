@@ -12,6 +12,10 @@ IDENTITY_NOT_IN_SCHEDULE = -32022
 NOT_IMPLEMENTED = 501
 
 
+# Proxies from the environment only: macOS looks up its own in a way that kills a forked Ansible worker.
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler(urllib.request.getproxies_environment()))
+
+
 class RpcError(Exception):
     """A call without a result. `refused` means that nothing listens on the port."""
 
@@ -28,7 +32,7 @@ def rpc(url, method, params=None, timeout=15):
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or []})
     request = urllib.request.Request(url, body.encode(), {"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with OPENER.open(request, timeout=timeout) as response:
             answer = json.load(response)
     except (OSError, ValueError) as error:
         refused = isinstance(getattr(error, "reason", error), ConnectionRefusedError)

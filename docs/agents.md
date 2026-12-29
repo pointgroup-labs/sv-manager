@@ -16,7 +16,8 @@ choose one of these:
 - Give the agent only the preview, and run the confirmed command yourself.
 
 Keep `keys/` unreadable for the agent if you can. sv-manager reads the directory only for `make deploy`,
-`make migrate` and their previews, and never prints a key.
+`make migrate`, `make vote-account` and their previews, and never prints a key. A Ledger as `sv_withdrawer` keeps a
+person in every change of commission or collectors: each step waits until someone approves it on the device.
 
 ## Output
 
@@ -74,11 +75,18 @@ break the JSON.
 | `wait` | Not a good moment yet |
 | `nobody_votes` | `make hotswap` found no host to take the identity from; `make activate` may be right |
 | `not_safe` | Another node may vote with this identity, or that cannot be ruled out |
+| `old_cli` | The `solana` CLI on this machine cannot change a vote account under Alpenglow; it needs 4.1 or newer |
+| `no_vote_account` | The cluster has no vote account at `sv_vote_account` |
+| `needs_withdrawer` | A change of the vote account needs `sv_withdrawer` |
+| `wrong_withdrawer` | `sv_withdrawer` is not the withdrawer of the vote account |
+| `bad_collector` | The vote program would not take this collector |
+| `not_on_cluster` | The cluster has not activated what the setting needs |
 
 ## Confirmation codes
 
 `DRYRUN=1` ends with a code for this command, these hosts, their settings, this version of sv-manager and the
 state of the servers: which machine it is, what is installed, which identity boots and which validator service runs.
+For `make vote-account` it is the state of the vote account on the cluster.
 `CONFIRM=<code>` runs only if all of that is still the same, so a code works for one change and cannot repeat it.
 Mainnet requires a code; on testnet it is optional.
 

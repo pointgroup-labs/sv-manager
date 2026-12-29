@@ -60,6 +60,23 @@ jobs:
       - run: tests/e2e/firedancer.sh
         env: {CLIENT: "${{ matrix.client }}"}
 
+  real-vote-account:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.13"}
+      - run: pip install ansible-core
+      - run: make install
+      - name: Install Agave's CLI and test validator
+        run: |
+          curl -sSfL -o agave.tar.bz2 https://github.com/anza-xyz/agave/releases/download/v4.5.2/solana-release-x86_64-unknown-linux-gnu.tar.bz2
+          echo "57705a1dc97306cdf5c43026c0b4baaa99c3b4601fc07c40dd42abc0f38a3933  agave.tar.bz2" | sha256sum -c
+          tar -xjf agave.tar.bz2 && echo "$PWD/solana-release/bin" >> "$GITHUB_PATH"
+      - run: tests/e2e/vote.sh
+
   real-client:
     if: github.event_name != 'push'
     runs-on: ubuntu-24.04

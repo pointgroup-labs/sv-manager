@@ -22,6 +22,7 @@ from solana import RpcError
 RENT = 10_016_750
 VOTE = {
     "nodePubkey": "Me",
+    "authorizedWithdrawer": "Cold",
     "authorizedVoters": [{"epoch": 8, "authorizedVoter": "Old"}, {"epoch": 9, "authorizedVoter": "Me"}],
     "blsPubkeyCompressed": "key",
     "pendingDelegatorRewards": "0",
@@ -60,6 +61,11 @@ def test_keys():
     assert check_keys(VOTE, 8, "Me", {"Me"})[0] == "problem"  # the change takes effect in the next epoch
     assert check_keys(VOTE, 9, "Other", {"Me"})[0] == "problem"
     assert check_keys(VOTE, 9, "Me", {"Other"})[0] == "problem"
+
+
+def test_a_withdrawer_on_the_server_is_a_risk():
+    level, text = check_keys({**VOTE, "authorizedWithdrawer": "Me"}, 9, "Me", {"Me"})
+    assert level == "warning" and "offline" in text
 
 
 def test_service():

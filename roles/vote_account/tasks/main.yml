@@ -1,0 +1,41 @@
+---
+- name: Read the vote account and plan
+  pointgroup.sv_manager.vote_account: &vote_account
+    vote_account: "{{ sv_vote_account }}"
+    identity: "{{ sv_local_keys_dir }}/identity.json"
+    cluster_rpc: "{{ sv_cluster_rpc }}"
+    vote: "{{ sv_vote }}"
+    info: "{{ sv_validator_info }}"
+    withdrawer: "{{ sv_withdrawer }}"
+  register: sv_vote_plan
+
+- name: Name this change
+  pointgroup.sv_manager.code:
+    state: {vote: "{{ sv_vote_plan.changes }}"}
+    paths: []
+  register: sv_host_code
+
+- name: Name the change of all hosts
+  ansible.builtin.set_fact:
+    sv_code: "{{ (ansible_play_hosts_all | sort | map('extract', hostvars, ['sv_host_code', 'code']) | join | hash('sha256'))[:10] }}"
+
+- name: Require the code of this very change
+  ansible.builtin.assert:
+    that: ansible_check_mode or sv_confirm is not defined or sv_confirm == sv_code
+    fail_msg: >-
+      CONFIRM={{ sv_confirm | default('') }} does not belong to this change. The settings, sv-manager or the vote account changed since
+      the preview, or it was another command. Repeat with DRYRUN=1 and look again.
+    quiet: true
+  vars: {sv_refusal: plan_changed}
+
+- name: Show what changes
+  ansible.builtin.debug:
+    msg: "{{ sv_vote_plan.steps | map(attribute='text') | list or ['The vote account matches the inventory.'] }}"
+
+# One host at a time: a Ledger asks to approve each step.
+- name: Change the vote account
+  pointgroup.sv_manager.vote_account:
+    <<: *vote_account
+    changes: "{{ sv_vote_plan.changes }}"
+  throttle: 1
+  when: sv_vote_plan.changes | length > 0
