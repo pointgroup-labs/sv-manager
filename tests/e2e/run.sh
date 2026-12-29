@@ -1035,8 +1035,17 @@ epoch=$(sed -n "s/.*--epoch \([0-9-]*\).*/\1/p" <<< "$*")
 [ -e /srv/boost-fail ] && { echo "Error: blockhash not found" >&2; exit 1; }
 grep -qx -- "$epoch" $log/claimed 2>/dev/null && { echo "Error: subsidy for this epoch has already been claimed." >&2; exit 1; }
 echo "$epoch" >> $log/claimed
+echo $(( $(cat $log/held 2>/dev/null || echo 0) + 7 )) > $log/held
 S
-chmod +x boost-cli && git add . && git -c user.name=t -c user.email=t@t commit -qm x && git tag v1 && chmod -R a+rX .'
+cat > spl-token <<"S"
+#!/bin/bash
+log=/opt/sv-manager/bam-boost
+echo "$*" >> $log/token-calls
+[ "$1" = address ] && { echo "{\"associatedTokenAddress\": \"TokenAccount1111111111111111111111111111111\"}"; exit; }
+[ -e /srv/forward-fail ] && { echo "Error: unable to confirm transaction" >&2; exit 1; }
+echo 0 > $log/held
+S
+chmod +x boost-cli spl-token && git add . && git -c user.name=t -c user.email=t@t commit -qm x && git tag v1 && chmod -R a+rX .'
   staked=$(tests/e2e/stub/bin/solana-keygen pubkey "$work/keys/node/identity.json")
   on bash -c "for e in 0 1; do mkdir -p /srv/registry/trees/testnet/\$e
 echo '[{\"pubkey\": \"Other\", \"amount\": 1}, {\"pubkey\": \"$staked\", \"amount\": 7}]' > /srv/registry/trees/testnet/\$e/merkle_tree.json; done"
@@ -1045,29 +1054,37 @@ echo '[{\"pubkey\": \"Other\", \"amount\": 1}, {\"pubkey\": \"$staked\", \"amoun
 import sys, yaml
 bam = yaml.safe_load(open("builders/bam/builder.yaml"))
 bam["boost"]["source"].update(git="/srv/stub-boost", commit="v1", build="mkdir -p target/release && cp boost-cli target/release/jito-bam-boost-cli")
+bam["boost"]["token_cli"].update(git="/srv/stub-boost", commit="v1", build="mkdir -p target/release && cp spl-token target/release")
 bam["boost"]["trees"] = "http://127.0.0.1:8902/trees/{cluster}/{epoch}/merkle_tree.json"
 yaml.safe_dump(bam, open(sys.argv[1], "w"))
 PY
   cp "$work/builder.yml" "$work/without-boost.yml"
+  wallet=Wa11et1111111111111111111111111111111111111 mint=J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn
   cat > "$work/builder.yml" <<B
 sv_builder: bam
 sv_builder_paths: ["$PWD/builders", "$work/builders"]
-sv_builder_options: {registry_url: "http://127.0.0.1:8902/v1/nodes", boost: true}
+sv_builder_options: {registry_url: "http://127.0.0.1:8902/v1/nodes", boost: true, boost_forward_to: $wallet}
 B
   sv deploy "-e @$work/builder.yml" || fail "deploy with boost"
   boost() { on systemctl start sv-bam-boost.service; }
   boost || { on journalctl -u sv-bam-boost --no-pager | tail; fail "the claim"; }
   expect "boost claims each open epoch whose tree lists the identity" "$(on sort -u /opt/sv-manager/bam-boost/claimed | tr '\n' ' ')" "0 1 "
   on grep -qF -- "--network testnet --epoch 1 --rpc-url http://127.0.0.1:8899 --signer /etc/sv-manager/keys/staked.json --commitment confirmed --jito-bam-boost-program-id BoostxbPp2ENYHGcTLYt1obpcY13HE4NojdqNWdzqSSb" /opt/sv-manager/bam-boost/calls || fail "the arguments of Jito's example"
+  signer="--owner /etc/sv-manager/keys/staked.json --fee-payer /etc/sv-manager/keys/staked.json"
+  expect "the JitoSOL goes on to the wallet" "$(on grep transfer /opt/sv-manager/bam-boost/token-calls) $(on cat /opt/sv-manager/bam-boost/held)" \
+    "transfer $mint ALL $wallet $signer --fund-recipient --url http://127.0.0.1:8899 0"
+  on grep -qxF -- "address --token $mint --owner $staked --verbose --output json --url http://127.0.0.1:8899" /opt/sv-manager/bam-boost/token-calls || fail "the account it reads"
   boost || fail "a second claim"
   judged "bam boost=ok"
-  step "a second run finds the epochs claimed"
-  on touch /srv/boost-fail
+  expect "a second run finds the epochs claimed and nothing to send" "$(on grep -c transfer /opt/sv-manager/bam-boost/token-calls)" 1
+  on bash -c 'touch /srv/boost-fail /srv/forward-fail && echo 5 > /opt/sv-manager/bam-boost/held'
   boost && fail "a failed claim went unnoticed"
   judged "bam boost=warning"
   on python3 -E -s /tmp/bam.py /tmp/bam.prom /opt/sv-manager http://127.0.0.1:8899 http://127.0.0.1:8900 agave
   expect "a failed claim is a warning, and the collector counts it" "$(on grep '^sv_bam_boost_unclaimed' /tmp/bam.prom | tr '\n' ' ')" \
     "sv_bam_boost_unclaimed_epochs 2 sv_bam_boost_unclaimed_lamports 14 "
+  expect "and JitoSOL that did not go on" "$(on grep '^sv_bam_boost_forward' /tmp/bam.prom) $(on cat /opt/sv-manager/bam-boost/held)" \
+    "sv_bam_boost_forward_failed 1 5"
   cp "$work/without-boost.yml" "$work/builder.yml"
   sv deploy "-e @$work/builder.yml" || fail "deploy without boost"
   on test -e /etc/systemd/system/sv-bam-boost.timer && fail "the claim stays after it was turned off"

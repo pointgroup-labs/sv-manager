@@ -6,7 +6,7 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 -E -s {{ sv_root }}/bam-boost/bam_boost.py --cli {{ sv_boost_binary }} --keypair {{ sv_staked_identity }} --staked {{ sv_staked_pubkey }} --rpc http://127.0.0.1:{{ sv_rpc_port }} --cluster {{ sv_cluster }} --program {{ sv_plan.boost.program }} --trees {{ sv_plan.boost.trees }} --state {{ sv_root }}/bam-boost/state.json
+ExecStart=/usr/bin/python3 -E -s {{ sv_root }}/bam-boost/bam_boost.py --cli {{ sv_boost_binary }} --keypair {{ sv_staked_identity }} --staked {{ sv_staked_pubkey }} --rpc http://127.0.0.1:{{ sv_rpc_port }} --cluster {{ sv_cluster }} --program {{ sv_plan.boost.program }} --trees {{ sv_plan.boost.trees }} --state {{ sv_root }}/bam-boost/state.json{{ ' --token-cli ' ~ sv_token_binary ~ ' --mint ' ~ sv_plan.boost.mint ~ ' --forward-to ' ~ sv_plan.boost.forward_to if sv_plan.boost.forward_to else '' }}
 User={{ sv_user }}
 ProtectSystem=strict
 ProtectHome=read-only

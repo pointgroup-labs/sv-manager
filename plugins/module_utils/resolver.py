@@ -30,7 +30,7 @@ BUILDER_KEYS = {
     "boost", "chrony", "clients", "clusters", "config", "default_client", "dir", "flags", "forbidden_flags",
     "min_identity_sol", "options", "sidecar", "tpu_modes",
 }  # fmt: skip
-BOOST_KEYS = {"program", "source", "trees"}
+BOOST_KEYS = {"mint", "program", "source", "token_cli", "trees"}
 SOURCE_KEYS = {"build", "commits", "git", "native", "output", "packages", "programs"}
 SIDECAR_KEYS = {"binary", "capabilities", "config", "flags", "source", "start", "stop_post"}
 MERGED_KEYS = ("clusters", "flags", "options", "tpu_modes")
@@ -131,6 +131,8 @@ def resolve(node, clients, builders):
     tpu_flags = _tpu(node, client, builder, params, problems)
 
     _check_node(node, params, client, problems)
+    if params.get("boost_forward_to") and not params.get("boost"):
+        problems.append("sv_builder_options.boost_forward_to needs boost: true")
     if problems:
         raise PlanError(problems)
 
@@ -176,7 +178,9 @@ def resolve(node, clients, builders):
         "warm_start": _warm_start(client, flags),
         "bam": _bam(flags, config),
         "sidecar": _sidecar(builder, params),
-        "boost": builder["boost"] if params.get("boost") else None,
+        "boost": {**builder["boost"], "forward_to": params.get("boost_forward_to")}
+        if params.get("boost")
+        else None,
         "sidecar_processes": {_process(d["sidecar"]): name for name, d in builders.items() if "sidecar" in d},
         "xdp": {**node["xdp"], "over_bonds": client.get("xdp_over_bonds", False)}
         if node.get("xdp")
@@ -363,9 +367,11 @@ def _options(owner, specs, given, params, problems):
             if spec.get("required"):
                 problems.append(f"{owner}.{name} is required")
             continue
-        kind = {"int": int, "core": int, "str": str, "list": list, "bool": bool}[spec["type"]]
+        kind = {"int": int, "core": int, "str": str, "address": str, "list": list, "bool": bool}[spec["type"]]
         if not isinstance(value, kind) or (isinstance(value, bool) and kind is not bool):
             problems.append(f"{owner}.{name} must be of type {spec['type']}, got {value!r}")
+        elif spec["type"] == "address" and not ADDRESS.fullmatch(value):
+            problems.append(f"{owner}.{name} must be an address, got {value!r}")
         elif value not in (choices := _render(spec.get("choices", [value]), params)):
             problems.append(f"{owner}.{name} must be one of: {', '.join(choices)}, got {value!r}")
         elif isinstance(choices, dict):

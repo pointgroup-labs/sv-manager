@@ -178,13 +178,21 @@ def check_boost(state, now):
     if days >= 3:
         return "warning", f"the BAM Boost claim ran {days} days ago. `journalctl -u sv-bam-boost` says why"
     epochs, lamports, age = left
+    forward = state.get("forward")
+    found = []
     if epochs:
-        return "problem" if age >= 10 else "warning", (
-            f"BAM Boost of {epochs} epochs, {lamports / 1e9:.3f} JitoSOL, is not claimed; Jito takes "
-            f"an epoch back after 20. `journalctl -u sv-bam-boost` says why"
+        found.append(
+            f"BAM Boost of {epochs} epochs, {lamports / 1e9:.3f} JitoSOL, is not claimed; "
+            "Jito takes an epoch back after 20"
         )
+    if forward and "error" in forward:
+        found.append(f"the claimed JitoSOL did not go on to {forward['to']}")
+    if found:
+        level = "problem" if epochs and age >= 10 else "warning"
+        return level, "; ".join(found) + ". `journalctl -u sv-bam-boost` says why"
     total = sum(e["lamports"] for e in state["epochs"])
-    return "ok", f"BAM Boost of {len(state['epochs'])} open epochs is claimed, {total / 1e9:.3f} JitoSOL"
+    claimed = f"BAM Boost of {len(state['epochs'])} open epochs is claimed, {total / 1e9:.3f} JitoSOL"
+    return "ok", claimed + (f", and it goes on to {forward['to']}" if forward else "")
 
 
 def check_bam(state, today):

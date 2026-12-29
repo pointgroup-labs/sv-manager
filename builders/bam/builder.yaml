@@ -11,6 +11,9 @@ options:
   # Claims the BAM Boost of every open epoch daily. It signs with the identity, which receives JitoSOL and
   # pays the rent of a 48-byte record per claim (0.00045 SOL on 2026-12-29).
   boost: {type: bool, default: false}
+  # Sends all JitoSOL of the identity on to this wallet after each claim. The wallet must hold SOL already, or be a
+  # JitoSOL account: a mistyped address, or one such as a vote account, is refused.
+  boost_forward_to: {type: address}
 clusters:
   testnet:
     bam_registry: https://testnet.registry.bam.jito.wtf/v1/nodes
@@ -37,6 +40,14 @@ boost:
     artifact: target/release/jito-bam-boost-cli
   program: BoostxbPp2ENYHGcTLYt1obpcY13HE4NojdqNWdzqSSb
   trees: https://storage.googleapis.com/jito-bam-boost/{cluster}/{epoch}/merkle_tree.json
+  # The claim program pays into the identity's account of this mint, on every cluster.
+  mint: J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn
+  # Sends it on. Jito's release 4.5.2 ships no spl-token, and token-2022 publishes no binaries.
+  token_cli:
+    git: https://github.com/solana-program/token-2022.git
+    commit: 54947a9a69b0a94f71843c7d86f8a04351296642  # cli@v6.0.0
+    build: cargo build --locked --release -p spl-token-cli
+    artifact: target/release/spl-token
 config:
   tiles:
     bundle:

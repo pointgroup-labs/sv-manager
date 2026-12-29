@@ -160,6 +160,12 @@ sv_builder: bam
   daily with Jito's own program, for every epoch still open, on the server where the staked identity votes. Jito takes
   an epoch back after 20; of epoch 1108, one validator in six had not claimed its share 19 epochs later. The identity
   signs, receives JitoSOL and pays the rent of each claim, 0.00045 SOL. `make doctor` and an alert report epochs left unclaimed.
+- `boost_forward_to: <wallet>` next to `boost: true` sends all JitoSOL of the identity on to that wallet after each
+  claim, so it does not pile up on a key that lives on the server. The wallet must hold some SOL already, or be a
+  JitoSOL account: a mistyped address holds nothing and is refused, and so is one such as a vote account. The deploy
+  compiles `spl-token` for it once, which takes minutes. The identity pays the fee, and once the rent of the wallet's
+  JitoSOL account, 0.00075 SOL. `make doctor` reports JitoSOL that did not go on, an alert when that happens twice in a
+  row.
 
 ### TPU address
 

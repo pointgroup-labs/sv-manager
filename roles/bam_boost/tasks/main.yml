@@ -24,10 +24,11 @@
       loop: [sv-bam-boost.service, sv-bam-boost.timer]
       register: sv_boost_units
 
+    # A restarted timer runs the claim a minute later, with the new settings.
     - name: Start the daily claim
       ansible.builtin.systemd_service:
         name: sv-bam-boost.timer
-        state: started
+        state: "{{ 'restarted' if sv_boost_units is changed else 'started' }}"
         enabled: true
         daemon_reload: "{{ sv_boost_units is changed }}"
       when: not ansible_check_mode

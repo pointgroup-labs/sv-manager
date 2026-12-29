@@ -152,3 +152,15 @@ tests:
       - expr: count by (alertname) (ALERTS{alertstate="firing"})
         eval_time: 80h
         exp_samples: [{labels: '{alertname="BamBoostUnclaimed"}', value: 1}]
+
+  - name: JitoSOL that did not go on once waits for the next run, up to 28h later; twice alerts
+    interval: 1m
+    input_series:
+      - {series: 'sv_bam_boost_forward_failed{validator="a"}', values: 1x1680 0x1200 1x2000}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 28h
+        exp_samples: []
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 80h
+        exp_samples: [{labels: '{alertname="BamBoostNotForwarded"}', value: 1}]

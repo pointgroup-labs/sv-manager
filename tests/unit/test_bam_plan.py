@@ -5,6 +5,7 @@ import pytest
 from test_resolver import plan, problems, value
 
 REGISTRY = "https://testnet.registry.bam.jito.wtf/v1/nodes"
+WALLET = "Wa11et1111111111111111111111111111111111111"
 
 
 def bam(**changes):
@@ -48,6 +49,12 @@ def test_the_boost_claim_is_planned_only_when_asked():
     boost = bam(builder_options={"boost": True})["boost"]
     assert boost["program"] == "BoostxbPp2ENYHGcTLYt1obpcY13HE4NojdqNWdzqSSb"
     assert boost["source"]["commit"].startswith("1fbca8059eb1") and "{epoch}" in boost["trees"]
+    assert boost["forward_to"] is None and boost["token_cli"]["artifact"] == "target/release/spl-token"
+
+
+def test_the_jitosol_goes_on_to_the_wallet_given():
+    boost = bam(builder_options={"boost": True, "boost_forward_to": WALLET})["boost"]
+    assert (boost["forward_to"], boost["mint"]) == (WALLET, "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn")
 
 
 @pytest.mark.parametrize(
@@ -59,6 +66,11 @@ def test_the_boost_claim_is_planned_only_when_asked():
         ({"flags": {"--enable-scheduler-bindings": True}}, "cannot run with --enable-scheduler-bindings"),
         ({"tpu": {"mode": "relayer", "relayer_url": "http://r:1"}}, "sv_tpu.mode 'relayer'"),
         ({"builder_options": {"region": "fra"}}, "builder_options.region is unknown"),
+        ({"builder_options": {"boost_forward_to": WALLET}}, "boost_forward_to needs boost: true"),
+        (
+            {"builder_options": {"boost": True, "boost_forward_to": "my-wallet"}},
+            "builder_options.boost_forward_to must be an address, got 'my-wallet'",
+        ),
     ],
 )
 def test_what_bam_cannot_run_with(changes, reason):

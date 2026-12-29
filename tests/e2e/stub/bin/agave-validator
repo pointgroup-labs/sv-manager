@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 """Stands in for agave-validator: same command line, a fake RPC, no network."""
+import base64
 import http.server
 import json
 import os
@@ -127,6 +128,11 @@ class Rpc(http.server.BaseHTTPRequestHandler):
                   "getInflationReward": [], "getBlock": {"rewards": [], "transactions": []},
                   "getBlockProduction": {"value": {"byIdentity": {staked: [40, 40]}}},
                   "getVoteAccounts": {"current": [account], "delinquent": []}}[method]
+        # The JitoSOL account of the identity, which the stand-ins for Jito's claim program and spl-token fill and empty.
+        held = pathlib.Path("/opt/sv-manager/bam-boost/held")
+        if method == "getAccountInfo" and asked["params"][0] == "TokenAccount1111111111111111111111111111111":
+            data = bytes(64) + int(held.read_text()).to_bytes(8, "little") + bytes(93) if held.exists() else None
+            result = {"value": {"data": [base64.b64encode(data).decode(), "base64"]} if data else None}
         answer = {"result": result}
         if method == "getHealth" and pathlib.Path("/tmp/behind").exists():
             answer = {"error": {"code": -32005, "message": "Node is behind by 900 slots"}}

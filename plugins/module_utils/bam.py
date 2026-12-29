@@ -188,9 +188,11 @@ def gauges(state):
             lines += [f"# TYPE sv_bam_{name} gauge", f"sv_bam_{name} {int(state[name])}"]
     left = unclaimed(state["boost"]) if state.get("boost") else None
     if left:
-        values = (*left, state["boost"]["time"])
         names = ("unclaimed_epochs", "unclaimed_lamports", "oldest_unclaimed_age_epochs")
-        for name, value in zip((*names, "run_timestamp_seconds"), values, strict=True):
+        boost = {**dict(zip(names, left, strict=True)), "run_timestamp_seconds": state["boost"]["time"]}
+        if "forward" in state["boost"]:
+            boost["forward_failed"] = int("error" in state["boost"]["forward"])
+        for name, value in boost.items():
             lines += [f"# TYPE sv_bam_boost_{name} gauge", f"sv_bam_boost_{name} {value}"]
     return "\n".join(lines) + "\n"
 

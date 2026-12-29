@@ -156,3 +156,10 @@ groups:
         annotations:
           summary: "{{ $labels.validator }}: its BAM Boost is not claimed"
           description: "Jito takes an epoch back after 20. `journalctl -u sv-bam-boost` says why."
+      - alert: BamBoostNotForwarded
+        expr: sv_bam_boost_forward_failed == 1
+        for: 30h  # two daily runs in a row: the timer runs them 20 to 28 hours apart
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.validator }}: its claimed JitoSOL stays with the identity"
+          description: "It did not go on to `boost_forward_to` twice in a row. `journalctl -u sv-bam-boost` says why."

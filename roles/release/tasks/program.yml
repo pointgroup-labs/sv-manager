@@ -1,0 +1,35 @@
+---
+# Input: sv_program with name, binary (its path in releases/) and source (git, commit, build, artifact).
+- name: "Look for {{ sv_program.name }}"
+  ansible.builtin.stat:
+    path: "{{ sv_program.binary }}"
+  register: sv_program_found
+
+- name: Tell what the preview leaves out
+  ansible.builtin.debug:
+    msg: "The deploy compiles {{ sv_program.source.git }} at {{ sv_program.source.commit[:12] }}, which takes minutes."
+  when: not sv_program_found.stat.exists and ansible_check_mode
+
+- name: "Install {{ sv_program.name }}"
+  when: not sv_program_found.stat.exists and not ansible_check_mode
+  block:
+    - name: Compile it
+      ansible.builtin.include_tasks: build.yml
+      vars:
+        sv_build:
+          id: "{{ sv_program.binary | basename }}"
+          name: "{{ sv_program.name }}"
+          git: "{{ sv_program.source.git }}"
+          commit: "{{ sv_program.source.commit }}"
+          script: "{{ sv_program.source.build }}"
+          artifacts: ["{{ sv_program.source.artifact }}"]
+          packages: "{{ sv_build_packages }}"
+          patches: []
+          free_gb: 0
+
+    - name: Put it in place
+      ansible.builtin.copy:
+        src: "{{ sv_built_dir }}/{{ sv_program.source.artifact | basename }}"
+        dest: "{{ sv_program.binary }}"
+        remote_src: true
+        mode: "0755"

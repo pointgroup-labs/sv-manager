@@ -1,38 +1,15 @@
 ---
-- name: Name the claim program of BAM Boost
+- name: Name the programs of BAM Boost
   ansible.builtin.set_fact:
     sv_boost_binary: "{{ sv_root }}/releases/bam-boost-{{ sv_plan.boost.source.commit[:12] }}"
+    sv_token_binary: "{{ sv_root ~ '/releases/spl-token-' ~ sv_plan.boost.token_cli.commit[:12] if sv_plan.boost.forward_to else '' }}"
 
-- name: Look for it
-  ansible.builtin.stat:
-    path: "{{ sv_boost_binary }}"
-  register: sv_boost
-
-- name: Tell what the preview leaves out
-  ansible.builtin.debug:
-    msg: "The deploy compiles {{ sv_plan.boost.source.git }} at {{ sv_plan.boost.source.commit[:12] }}, which takes minutes."
-  when: not sv_boost.stat.exists and ansible_check_mode
-
-- name: Install it
-  when: not sv_boost.stat.exists and not ansible_check_mode
-  block:
-    - name: Compile it
-      ansible.builtin.include_tasks: build.yml
-      vars:
-        sv_build:
-          id: "{{ sv_boost_binary | basename }}"
-          name: bam-boost
-          git: "{{ sv_plan.boost.source.git }}"
-          commit: "{{ sv_plan.boost.source.commit }}"
-          script: "{{ sv_plan.boost.source.build }}"
-          artifacts: ["{{ sv_plan.boost.source.artifact }}"]
-          packages: "{{ sv_build_packages }}"
-          patches: []
-          free_gb: 0
-
-    - name: Put it in place
-      ansible.builtin.copy:
-        src: "{{ sv_built_dir }}/{{ sv_plan.boost.source.artifact | basename }}"
-        dest: "{{ sv_boost_binary }}"
-        remote_src: true
-        mode: "0755"
+- name: Install the claim program, and spl-token when the JitoSOL goes on
+  ansible.builtin.include_tasks: program.yml
+  loop: "{{ [sv_boost_claim] + ([sv_boost_token] if sv_plan.boost.forward_to else []) }}"
+  loop_control:
+    loop_var: sv_program
+    label: "{{ sv_program.name }}"
+  vars:
+    sv_boost_claim: {name: bam-boost, binary: "{{ sv_boost_binary }}", source: "{{ sv_plan.boost.source }}"}
+    sv_boost_token: {name: spl-token, binary: "{{ sv_token_binary }}", source: "{{ sv_plan.boost.token_cli }}"}
