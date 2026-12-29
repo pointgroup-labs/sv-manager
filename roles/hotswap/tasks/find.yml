@@ -1,7 +1,7 @@
 ---
 - name: Require one host
   ansible.builtin.assert:
-    that: ansible_play_hosts_all | length == 1
+    that: ansible_play_batch | length == 1  # `make upgrade` hotswaps one pair after another
     fail_msg: "Name the one host that should vote from now on with NODE=<name>."
     quiet: true
   vars: {sv_refusal: needs_node}

@@ -40,10 +40,10 @@ class ActionModule(ActionBase):
                 }
 
         state, identity = self._task.args["state"], None
-        if command == "migrate":
-            # It installs before it waits for a good moment, and has to go on with the same code.
+        if command in ("migrate", "upgrade"):
+            # They install before they wait for a good moment, and have to go on with the same code.
             state = {name: state[name] for name in ("machine", "running")}
-        if command in ("deploy", "migrate"):
+        if command in ("deploy", "migrate", "upgrade"):
             keypair = pathlib.Path(self._templar.template(task_vars["sv_local_keys_dir"]), "identity.json")
             if keypair.is_file():
                 identity = json.loads(keypair.read_text())[32:]  # the public half

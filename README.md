@@ -14,7 +14,7 @@ make restart  NODE=my-validator   # apply it in a gap between leader slots
 - **Two validators never vote with one key.** `make activate` refuses unless it can prove that
   no other node uses the identity.
 - **A second server takes over within a second.** `make hotswap` moves the identity together with the votes
-  it has cast.
+  it has cast, and `make upgrade` uses it to upgrade both servers without a pause.
 - **A running validator is never surprised.** New versions and flags are staged. They take
   effect when you run `make restart`, not when the validator crashes at night.
 - **Your disks are safe.** Only devices you list are formatted, and never one that holds data.
@@ -64,6 +64,7 @@ Already running a validator? [Take it over](docs/migrating.md) with `make migrat
 | `make activate` | Waits until the validator has caught up, then starts voting if no other node votes with this identity |
 | `make restart` | Waits for a gap between leader slots, applies what is staged and checks that the validator is back |
 | `make rollback` | The same, back to the release and settings that ran before |
+| `make upgrade` | Deploys and restarts every host of a validator. Voting moves to a second server that runs the new release first, so it pauses for about a second; without one it restarts like `make restart` |
 | `make hotswap` | Moves voting to this host from the one that votes now, within a second |
 | `make status` | Shows service, identity, sync, votes and TPU |
 | `make doctor` | Finds what costs the validator its rewards, or soon will: an empty vote account, a missing BLS key, skipped blocks, an old version, a full or worn disk, a wrong clock |

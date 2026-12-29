@@ -1,0 +1,157 @@
+---
+# Each step leaves out a host that runs its staged bundle already, so a repeat goes on where a run stopped.
+# Facts start with sv_upgrade_: a fact outranks the variables of a role's task, so a common name would change roles.
+- name: Guard
+  ansible.builtin.import_playbook: confirm.yml
+
+- name: Find who votes
+  hosts: all
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  roles:
+    - plan
+  tasks:
+    - name: Read the running bundle
+      ansible.builtin.stat:
+        path: "{{ sv_root }}/current"
+      register: sv_upgrade_current
+
+    - name: Require a validator that sv-manager started
+      ansible.builtin.assert:
+        that: sv_upgrade_current.stat.exists
+        fail_msg: "sv-manager has not started a validator on {{ inventory_hostname }} yet. Run `make deploy {{ sv_make_args }}` first."
+        quiet: true
+      vars: {sv_refusal: not_deployed}
+
+    - name: Look at the validator
+      pointgroup.sv_manager.voter:
+        identity_link: "{{ sv_identity_link }}"
+        cluster_rpc: "{{ sv_cluster_rpc }}"
+      become: true
+      become_user: "{{ sv_user }}"
+      register: sv_upgrade_voter
+
+    - name: Choose the order
+      pointgroup.sv_manager.upgrade_order:
+        found: "{{ dict(ansible_play_hosts_all | zip(ansible_play_hosts_all | map('extract', hostvars, ['sv_upgrade_voter', 'voter']))) }}"
+        vote_accounts: "{{ dict(groups['all'] | zip(groups['all'] | map('extract', hostvars) | map(attribute='sv_vote_account', default=''))) }}"
+        resume_staked: "{{ dict(ansible_play_hosts_all | zip(sv_settings | map(attribute='sv_resume_staked', default=true) | map('bool'))) }}"
+        allow_untested: "{{ dict(ansible_play_hosts_all | zip(sv_settings | map(attribute='sv_allow_untested', default=false) | map('bool'))) }}"
+      vars:
+        sv_settings: "{{ ansible_play_hosts_all | map('extract', hostvars) }}"
+      run_once: true
+      register: sv_upgrade_order
+
+    - name: Keep the part of this host
+      ansible.builtin.set_fact:
+        sv_upgrade: "{{ sv_upgrade_order.order[inventory_hostname] }}"
+        sv_upgrade_args: "{{ sv_make_args }}"
+        sv_upgrade_runs: "{{ sv_upgrade_voter.voter.runs }}"
+
+- name: Install and stage on every host
+  hosts: all
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  roles:
+    - plan
+    - preflight
+    - deploy
+  tasks:
+    - name: Compare with what runs
+      ansible.builtin.set_fact:
+        sv_upgrade_done: "{{ sv_upgrade_runs and sv_current.stat.lnk_source | basename == sv_bundle_id }}"
+
+- name: Tell the order
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Say what happens here
+      ansible.builtin.debug:
+        msg: >-
+          {%- set moves = sv_upgrade.role in ['source', 'target'] and not hostvars[sv_upgrade.get('from', inventory_hostname)].sv_upgrade_done -%}
+          {%- set restarts = 'Restarts' if sv_upgrade_runs else 'Starts' -%}
+          {%- if sv_upgrade.role == 'source' and moves -%}
+          Votes until {{ sv_upgrade.to }} takes over, then restarts into what is staged.
+          {%- elif sv_upgrade.role == 'target' and moves -%}
+          {{ 'Takes' if sv_upgrade_done else restarts ~ ' into what is staged and catches up. Then it takes' }} over voting from
+          {{ sv_upgrade.from }}, and for about a second nobody votes.
+          {%- elif sv_upgrade_done -%}
+          Runs what is staged already.
+          {%- elif sv_upgrade.role == 'alone' and sv_upgrade.activate | default(false) -%}
+          Restarts into what is staged in a gap between leader slots and comes back unstaked, as `sv_resume_staked` is false.
+          Nobody votes until `make activate`.
+          {%- elif sv_upgrade.role == 'alone' -%}
+          Restarts into what is staged in a gap between leader slots, like `make restart`. Nobody votes until it is back,
+          usually a few minutes; a second server avoids that pause.
+          {%- else -%}
+          {{ restarts }} into what is staged. It does not vote, so nothing waits.
+          {%- endif -%}
+          {{ ' Nobody votes with ' ~ sv_vote_account ~ '.' if sv_upgrade.role == 'spare' and sv_upgrade.activate | default(false) else '' }}
+
+- name: Restart the hosts that do not vote
+  hosts: all
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  pre_tasks:
+    - name: Leave out the hosts that vote or run what is staged
+      ansible.builtin.meta: end_host
+      when: ansible_check_mode or sv_upgrade.role not in ['spare', 'target'] or sv_upgrade_done
+  roles:
+    - plan
+    - run
+  tasks:
+    - name: Remember the restart
+      ansible.builtin.set_fact:
+        sv_upgrade_done: true
+
+- name: Move voting to the host that runs what is staged
+  hosts: all
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  pre_tasks:
+    - name: Leave out the hosts that take nothing over
+      ansible.builtin.meta: end_host
+      when: ansible_check_mode or sv_upgrade.role != 'target' or hostvars[sv_upgrade.from].sv_upgrade_done
+  roles:
+    - plan
+    - hotswap
+  tasks:
+    - name: Remember the hotswap
+      ansible.builtin.set_fact:
+        sv_upgrade_moved: true
+
+- name: Restart the hosts that voted
+  hosts: all
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  pre_tasks:
+    - name: Leave out the hosts that did not vote or run what is staged
+      ansible.builtin.meta: end_host
+      when: ansible_check_mode or sv_upgrade.role not in ['source', 'alone'] or sv_upgrade_done
+  roles:
+    - plan
+    - run
+
+- name: Say who votes
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Next step
+      ansible.builtin.debug:
+        msg: >-
+          {% if sv_upgrade_moved is defined %}{{ inventory_hostname }} votes now, and every host runs what is staged. To move voting
+          back: `make hotswap {{ sv_upgrade_args | replace(inventory_hostname, sv_upgrade.from) }}`.
+          {%- else %}Nobody votes with {{ sv_vote_account }}. Once {{ inventory_hostname }} has caught up:
+          `make activate {{ sv_upgrade_args }}`.{% endif %}
+      when: not ansible_check_mode and (sv_upgrade_moved is defined or sv_upgrade.activate | default(false))
+
+- name: Tell how to confirm the preview
+  ansible.builtin.import_playbook: preview.yml

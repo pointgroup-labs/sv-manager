@@ -59,7 +59,7 @@ break the JSON.
 
 | `reason` | Meaning |
 |---|---|
-| `needs_node` | The inventory has several hosts, name one |
+| `needs_node` | The inventory has several hosts, name one; `make upgrade` needs every host of the validator |
 | `needs_confirm` | A change on mainnet needs a preview first |
 | `plan_changed` | The code belongs to another change; preview again |
 | `invalid_settings` | The inventory has a mistake |
@@ -86,8 +86,10 @@ break the JSON.
 
 `DRYRUN=1` ends with a code for this command, these hosts, their settings, this version of sv-manager and the
 state of the servers: which machine it is, what is installed, which identity boots and which validator service runs.
-For `make vote-account` it is the state of the vote account on the cluster.
-`CONFIRM=<code>` runs only if all of that is still the same, so a code works for one change and cannot repeat it.
+For `make vote-account` it is the state of the vote account on the cluster. `make upgrade` and `make migrate` install
+before they wait, so for them it is only the machine and the services that run: after `waiting`, the same code goes on.
+`CONFIRM=<code>` runs only if all of that is still the same, so a code works for one change and cannot repeat it;
+a repeat of `make upgrade` finds nothing left to do.
 Mainnet requires a code; on testnet it is optional.
 
 With `NODE=all` one code covers all hosts. If some of them have changed and others are `waiting`, preview again for

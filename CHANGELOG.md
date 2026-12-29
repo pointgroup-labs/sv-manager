@@ -4,8 +4,8 @@
 
 A rewrite. `make migrate` takes over a validator set up by v1; v1 stays at the tag `latest`.
 
-- `make deploy`, `activate`, `restart`, `rollback`, `hotswap`, `status`, `doctor`, `vote-account`, `migrate`, `migrate-back`,
-  `builder-stop` and `builder-start`.
+- `make deploy`, `activate`, `restart`, `rollback`, `upgrade`, `hotswap`, `status`, `doctor`, `vote-account`, `migrate`,
+  `migrate-back`, `builder-stop` and `builder-start`.
 - Clients `jito`, `allnodes-jito`, `allnodes-harmonic`, `firedancer` and `firebam`; block builders `native`, `jito`,
   `gravity`, `harmonic` and `bam`. Others are data files.
 - BAM through Jito's registry: `make deploy` checks that a node is near enough, `make status`, `make doctor` and the
@@ -17,6 +17,8 @@ A rewrite. `make migrate` takes over a validator set up by v1; v1 stays at the t
   `make restart` says how long the validator was away.
 - `make deploy` removes the releases and bundles that nothing uses any more; `make rollback` still has its way back.
 - `make hotswap` moves voting to a second server within a second, together with the votes already cast.
+- `make upgrade` installs on every host of a validator, upgrades the second server first and moves voting there, then
+  upgrades the first. After an interruption the same command goes on where it stopped.
 - `make activate` replaces a dead server even without its vote history, once old votes no longer matter.
 - `make doctor` finds what costs a validator its rewards, or soon will, and exits with an error if it finds a problem.
 - `make vote-account` sets commission, collectors, BLS key and validator info from the inventory, and follows a new

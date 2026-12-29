@@ -123,6 +123,14 @@ lifecycle() {
   expect "a preview removes nothing" "$(kept)" "2 2"
   sv deploy || fail "deploy of the running version again"
   expect "the version that was staged and never ran is removed" "$(kept) $(running_version)" "1 1 1"
+
+  sv upgrade "-e stub=2" || fail "upgrade of a validator that does not vote"
+  grep -q 'Once node has caught up: `make activate NODE=node`' "$work/out" || fail "the report names make activate"
+  expect "an upgrade restarts a validator that does not vote at once" "$(running_version) $(identity)" "2 $unstaked"
+  sv activate "-e stub=2" || fail activate
+  sv upgrade || fail "upgrade of a validator without a second server"
+  grep -q 'a second server avoids that pause' "$work/out" || fail "the report names the pause"
+  expect "without a second server it restarts like make restart" "$(running_version) $(identity)" "1 $staked"
 }
 
 activate() {
@@ -636,6 +644,10 @@ hotswap() {
   pair
   sv hotswap "" NODE=b && fail "moved without a vote history"
   grep -q 'has no vote history' "$work/out" || fail "refusal names the history"
+  spare_pid=$(b systemctl show -P MainPID sv-validator)
+  sv upgrade "-e stub=2" NODE=all && fail "upgraded a pair that cannot hotswap"
+  grep -q 'has no vote history' "$work/out" || fail "the upgrade names the history"
+  expect "an upgrade refuses what the hotswap would refuse before it restarts" "$(b systemctl show -P MainPID sv-validator)" "$spare_pid"
   history
   step "a hotswap needs a voter with a history"
   sv hotswap "-e sv_resume_staked=true" NODE=b && fail "a host of the pair may boot staked"
@@ -655,6 +667,26 @@ hotswap() {
   step "a repeat changes nothing"
   sv hotswap "" NODE=node || fail "hotswap back"
   expect "and moves back" "$(voters)" "$staked $spare"
+
+  versions() { echo "$(running_version) $(name=$name-b running_version)"; }
+  pids() { echo "$(main_pid) $(b systemctl show -P MainPID sv-validator)"; }
+  sv upgrade "-e stub=2" NODE=b && fail "upgraded one host of a pair"
+  grep -q 'node also has the vote account' "$work/out" || fail "refusal names the other host"
+  step "an upgrade takes every host of the validator"
+  sv upgrade "-e stub=2" NODE=all DRYRUN=1 || fail "preview of the upgrade"
+  grep -q 'takes over voting from node' "$work/out" || fail "the preview tells the order"
+  expect "the preview of the upgrade changes nothing" "$(voters) $(versions)" "$staked $spare 1 1"
+  sv upgrade "-e stub=2" NODE=all || fail upgrade
+  grep -Eo 'Nobody voted for about [01]\.[0-9] s' "$work/out" || fail "nobody voted for too long"
+  expect "the spare upgrades and takes over, then the other host upgrades" "$(voters) $(versions)" "$unstaked $staked 2 2"
+  before=$(pids)
+  sv upgrade "-e stub=2" NODE=all || fail "repeated upgrade"
+  expect "a repeat restarts nothing" "$(pids) $(voters)" "$before $unstaked $staked"
+
+  sv deploy "-e stub=1" NODE=all && sv restart "-e stub=1" NODE=node || fail "an upgrade that stopped after the spare"
+  before=$(main_pid)
+  sv upgrade "-e stub=1" NODE=all || fail "upgrade that goes on"
+  expect "a new run goes on where the last one stopped" "$(main_pid) $(voters) $(versions)" "$before $staked $spare 1 1"
 }
 
 # What can go wrong while the identity moves, and a dead host.

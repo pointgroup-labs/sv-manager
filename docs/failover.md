@@ -27,9 +27,26 @@ With `sv_resume_staked: false` a validator that crashes comes back without votin
 ## Upgrade without a pause
 
 ```shell
-make deploy  NODE=my-validator-b    # stage the new version on the idle server
-make restart NODE=my-validator-b
-make hotswap NODE=my-validator-b    # once it has caught up, it takes over
+make upgrade NODE=my-validator      # the group; or NODE=my-validator-a,my-validator-b
+```
+
+It installs on both hosts, then
+
+1. restarts the host that does not vote and waits until it has caught up;
+2. moves voting there, as `make hotswap` does;
+3. restarts the host that voted.
+
+Voting stays where it moved; `make hotswap NODE=my-validator-a` moves it back. A host that runs what is staged already is
+left out, so after an interruption the same command goes on where it stopped. What the hotswap would refuse is refused
+before anything restarts, and `DRYRUN=1` shows the changes of both hosts and this order.
+
+`NODE` has to name every host with the vote account. With `NODE=all` every validator of the inventory goes through these
+steps together: first all hosts that do not vote, then each hotswap, then the hosts that voted.
+
+## Move voting
+
+```shell
+make hotswap NODE=my-validator-b
 ```
 
 `NODE` is the host that should vote from now on. sv-manager finds the other one: it asks the validators of all hosts

@@ -18,7 +18,7 @@ class ActionModule(ActionBase):
             if context.CLIARGS.get("start_at_task"):
                 raise PlanError(["--start-at-task would skip checks that later steps rely on"])
             # Only these install. The others have to work on a machine that lacks the patches, too.
-            installs = context.CLIARGS["args"][0].rpartition(".")[2] in ("deploy", "migrate")
+            installs = context.CLIARGS["args"][0].rpartition(".")[2] in ("deploy", "migrate", "upgrade")
             names = arguments["node"]["patches"] if installs else []
             try:
                 node = {**arguments["node"], "patches": read(names, arguments["patches_dir"])}

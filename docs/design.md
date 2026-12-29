@@ -47,7 +47,7 @@ list needs `sv_allow_untested: true`.
 ```
 
 The bundle id is a hash of its content, so an unchanged configuration gives the same bundle.
-Only the first start, `make restart`, `make rollback` and `make migrate` move `current`.
+Only the first start, `make restart`, `make rollback`, `make upgrade` and `make migrate` move `current`.
 
 `make rollback` restarts into `previous` the way `make restart` does, and points `staged` there too. Then
 `make restart` refuses the bundle it left: an unchanged inventory and a routine `make deploy` would stage it

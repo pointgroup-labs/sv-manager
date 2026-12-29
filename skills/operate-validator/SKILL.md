@@ -32,6 +32,7 @@ and ask again if the preview differs.
 | What is wrong with a host, or soon will be | `make doctor`; `refused` with the reason `unhealthy` means it found something |
 | Install, upgrade, change a setting | `make deploy`, which never restarts a running validator, then `make restart` |
 | Undo the last `make restart` when the new release or settings misbehave | `make rollback` |
+| Install and apply without a pause in voting, when a second server has the same vote account | `make upgrade NODE=<every host of the validator>` |
 | Change commission, collectors or validator info, register the BLS key, or follow a new identity on the vote account | `sv_vote`, `sv_validator_info` in the inventory, then `make vote-account` with `sv_withdrawer` |
 | First start of voting | `make activate` |
 | Move voting to a second server that has caught up | `make hotswap NODE=<the host that should vote>` |
@@ -54,7 +55,7 @@ and ask again if the preview differs.
 
 No JSON means that Ansible did not start; stderr says why.
 
-`make restart`, `make activate`, `make hotswap` and `make migrate` can wait for hours. Add `WAIT=0` when you confirm them,
+`make restart`, `make upgrade`, `make activate`, `make hotswap` and `make migrate` can wait for hours. Add `WAIT=0` when you confirm them,
 and repeat on `waiting`. If the person cannot wait, tell them what the wait protects: a restart near a leader
 slot loses the block and its rewards. Only they can decide to lower `sv_restart_idle_slots`.
 

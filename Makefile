@@ -4,7 +4,7 @@ INSTALLED = $(SV_COLLECTIONS)/.installed
 
 .PHONY: install lint test e2e
 
-deploy activate restart rollback hotswap status doctor vote-account migrate migrate-back builder-stop builder-start: | $(INSTALLED)
+deploy activate restart rollback upgrade hotswap status doctor vote-account migrate migrate-back builder-stop builder-start: | $(INSTALLED)
 
 # The repository is itself a collection; the link lets Ansible find it by name.
 install: ## Install the Ansible collections this tool needs

@@ -9,6 +9,17 @@ class Problem(Exception):
         self.refusal = refusal
 
 
+def require_unstaked_boot(boots_staked):
+    """Refuse a pair in which a host may boot staked, which `boots_staked` tells for each host."""
+    hosts = sorted(host for host, staked in boots_staked.items() if staked)
+    if hosts:
+        raise Problem(
+            "invalid_settings",
+            f"Set `sv_resume_staked: false` for {' and '.join(hosts)} and run `make deploy` there. "
+            "Otherwise a host that lost the identity could boot with it later.",
+        )
+
+
 def choose_source(name, here, others, vote_account, resume_staked, allow_untested=False):
     """Return the host in `others` that votes now, or None if `name` votes itself.
 
@@ -58,13 +69,7 @@ def choose_source(name, here, others, vote_account, resume_staked, allow_unteste
             "Try it on testnet with `sv_allow_untested: true`. Or stop the validator on "
             f"{source} with `systemctl disable --now sv-validator` and run `make activate` for {name}.",
         )
-    boots_staked = sorted(host for host in everyone if resume_staked[host] or everyone[host]["boots_staked"])
-    if boots_staked:
-        raise Problem(
-            "invalid_settings",
-            f"Set `sv_resume_staked: false` for {' and '.join(boots_staked)} and run `make deploy` there. "
-            "Otherwise a host that lost the identity could boot with it later.",
-        )
+    require_unstaked_boot({host: resume_staked[host] or everyone[host]["boots_staked"] for host in everyone})
     if there["votes_for"] != vote_account:
         raise Problem(
             "unsuitable_host",
