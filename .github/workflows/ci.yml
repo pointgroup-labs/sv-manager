@@ -32,7 +32,8 @@ jobs:
       fail-fast: false
       matrix:
         scenario: [lifecycle, activate, restart, port, migrate, settings, sidecar, host, agent, doctor, metrics, hotswap, failover, patches, firedancer, change, mixed, bam]
-        host: [{ansible: "2.18.*", ubuntu: "2204"}, {ansible: "2.22.*", ubuntu: "2404"}]
+        # A push tests the newest host only; a pull request or a manual run adds the oldest.
+        host: ${{ github.event_name == 'push' && fromJSON('[{"ansible":"2.22.*","ubuntu":"2404"}]') || fromJSON('[{"ansible":"2.18.*","ubuntu":"2204"},{"ansible":"2.22.*","ubuntu":"2404"}]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
@@ -44,6 +45,7 @@ jobs:
         env: {UBUNTU: "${{ matrix.host.ubuntu }}"}
 
   real-firedancer:
+    if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -59,6 +61,7 @@ jobs:
         env: {CLIENT: "${{ matrix.client }}"}
 
   real-client:
+    if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
