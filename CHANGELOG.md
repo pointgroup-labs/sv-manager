@@ -15,6 +15,7 @@ A rewrite. `make migrate` takes over a validator set up by v1; v1 stays at the t
 - `CONFIRM=<code>` runs exactly the change that `DRYRUN=1` showed. Mainnet requires it.
 - Fast restarts: the validator saves its state on every clean stop and starts from it without looking for a snapshot.
   `make restart` says how long the validator was away.
+- `make deploy` removes the releases and bundles that nothing uses any more; `make rollback` still has its way back.
 - `make hotswap` moves voting to a second server within a second, together with the votes already cast.
 - `make activate` replaces a dead server even without its vote history, once old votes no longer matter.
 - `make doctor` finds what costs a validator its rewards, or soon will, and exits with an error if it finds a problem.

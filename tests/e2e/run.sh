@@ -116,6 +116,13 @@ lifecycle() {
   expect "deploy leaves the validator running" "$(main_pid)" "$pid"
   on kill -9 "$pid"; sleep 3
   expect "a crash restarts the old version" "$(running_version)" 1
+
+  kept() { on bash -c 'echo $(ls /opt/sv-manager/bundles | wc -l) $(ls /opt/sv-manager/releases | wc -l)'; }
+  sv deploy "" DRYRUN=1 || fail "preview of staging the running version again"
+  grep -q 'Would remove what nothing uses' "$work/out" || fail "the preview lists what goes"
+  expect "a preview removes nothing" "$(kept)" "2 2"
+  sv deploy || fail "deploy of the running version again"
+  expect "the version that was staged and never ran is removed" "$(kept) $(running_version)" "1 1 1"
 }
 
 activate() {

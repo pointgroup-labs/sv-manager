@@ -53,6 +53,9 @@ Only the first start, `make restart`, `make rollback` and `make migrate` move `c
 `make restart` refuses the bundle it left: an unchanged inventory and a routine `make deploy` would stage it
 again. A change of settings gives another bundle; `-e sv_retry_rolled_back=true` tries the same one again.
 
+`make deploy` ends by removing the bundles that neither `current`, `previous` nor the new `staged` point at, and the
+releases that no kept bundle, no `sv-*` unit and no running process uses. The disk then holds at most three versions.
+
 ## Builds
 
 A builder's sidecar and a client with `sv_patches` are compiled the same way, in a systemd unit of their own. It

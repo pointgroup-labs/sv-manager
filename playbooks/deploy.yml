@@ -59,10 +59,25 @@
         sv_wait_healthy: false
       when: not sv_current.stat.exists and not ansible_check_mode
 
-    # Last, so that a problem with metrics cannot stop anything else.
+    # After the validator's own steps, so that a problem with metrics cannot stop them.
     - name: Send metrics
       ansible.builtin.include_role:
         name: metrics
+
+    # Last, so that the units name what they use now.
+    - name: Remove releases and bundles that nothing uses
+      pointgroup.sv_manager.prune:
+        root: "{{ sv_root }}"
+        bundle: "{{ sv_bundle_id }}"
+        files: "{{ sv_files.values() | list }}"
+      register: sv_pruned
+
+    - name: Tell what was removed
+      ansible.builtin.debug:
+        msg: >-
+          {{ 'Would remove' if ansible_check_mode else 'Removed' }} what nothing uses any more,
+          {{ (sv_pruned.freed_bytes / 1e9) | round(1) }} GB: {{ sv_pruned.removed | join(', ') }}.
+      when: sv_pruned.removed | length > 0
 
     - name: Next step
       ansible.builtin.debug:
