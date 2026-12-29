@@ -9,11 +9,11 @@ release:
   url: https://github.com/allnodes/solana-jito/releases/download/v{version}-allnodes/solana-jito-v{version}-allnodes.tar.gz
   default: 4.5.2
   tested:
-    4.5.2: a01c4583038dc6eff9ae30b952b84e8d209236e2f9927ce5e0a08fd8e2d9addb
+    4.5.2: 0a1b25fb13c6256660f008ae2204b48f99f3d053adab37c09c564bfa7e677f23
 source:  # used only with sv_patches
   git: https://github.com/allnodes/solana-jito.git
   commits:
-    4.5.2: e7dfc3b872f04b9475a9bfc11bb8c9c7bc535f29
+    4.5.2: cdc5d08997847ea52e9bcf70c3005a994e54deca
   programs: [agave-validator]
   build: |
     # As in .github/workflows/release.yml.

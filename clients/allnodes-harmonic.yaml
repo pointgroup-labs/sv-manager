@@ -6,11 +6,11 @@ release:
   url: https://github.com/allnodes/solana-harmonic-jito/releases/download/v{version}-allnodes/solana-harmonic-jito-v{version}-allnodes.tar.gz
   default: 4.5.2
   tested:
-    4.5.2: 4cefe7ca97a38c8838443ea392f5568c58b0fdd6080b67623719a1e151e80fdf
+    4.5.2: e24870935c47998264fd084cb47377f1e36af5eebde138456c1a5c99e5b649df
 source:  # used only with sv_patches
   git: https://github.com/allnodes/solana-harmonic-jito.git
   commits:
-    4.5.2: 0f5e1caa0a24b65423e2b41aec39361e6c6e8e77
+    4.5.2: f2453ae048ca4bd6a2c73ce26448eefa78d0f737
   programs: [agave-validator, harmonic-scheduler]
   build: |
     # As in .github/workflows/release.yml.
