@@ -6,8 +6,8 @@ A rewrite. `make migrate` takes over a validator set up by v1; v1 stays at the t
 
 - `make deploy`, `activate`, `restart`, `rollback`, `upgrade`, `hotswap`, `status`, `doctor`, `vote-account`, `migrate`,
   `migrate-back`, `builder-stop` and `builder-start`.
-- Clients `jito`, `allnodes-jito`, `allnodes-harmonic`, `firedancer` and `firebam`; block builders `native`, `jito`,
-  `gravity`, `harmonic` and `bam`. Others are data files.
+- Clients `agave`, `jito`, `allnodes-jito`, `allnodes-harmonic`, `firedancer` and `firebam`; block builders `native`,
+  `jito`, `gravity`, `harmonic` and `bam`. Others are data files.
 - BAM through Jito's registry: `make deploy` checks that a node is near enough, `make status`, `make doctor` and the
   alerts tell a connected node from a spare that waits for leader slots, and `make migrate` replaces old addresses.
 - `sv_builder_options: {boost: true}` claims the BAM Boost of every open epoch daily, with Jito's own program;

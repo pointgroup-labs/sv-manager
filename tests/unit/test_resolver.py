@@ -183,6 +183,18 @@ def test_allnodes_is_a_jito_client():
     )
 
 
+def test_agave_is_compiled_as_its_archive_has_no_validator():
+    result = plan(builder="native", client="agave")
+    release = result["release"]
+    assert release["url"] is None and release["sha256"] is None
+    assert release["source"]["git"] == "https://github.com/anza-xyz/agave.git"
+    assert release["source"]["commit"] == "cc3309b573fc46ea7e5beece3bcfb2b455cf3599"
+    assert "--tip-payment-program-pubkey" not in result["argv"]
+    assert result["clients"]["agave"]["id"] == "Agave"
+    assert "no archive to check" in problems(builder="native", client="agave", client_sha256="0" * 64)
+    assert "does not support client agave" in problems(client="agave")
+
+
 def test_harmonic_takes_everything_from_its_region():
     result = plan(builder="harmonic", builder_options={"region": "slc"})
     assert result["client"] == "allnodes-harmonic"

@@ -1,0 +1,14 @@
+# https://github.com/anza-xyz/agave. Anza's release archive holds no agave-validator (checked for 4.5.2), so the host
+# compiles it.
+extends: agave-base
+identify: {id: Agave}
+release:
+  default: 4.5.2
+source:
+  git: https://github.com/anza-xyz/agave.git
+  commits:
+    4.5.1: 71c3b6a03aa6cb829635b3a1b57c5be3a4352250
+    4.5.2: cc3309b573fc46ea7e5beece3bcfb2b455cf3599
+  programs: [agave-validator]
+  # As in scripts/cargo-install-all.sh, which keeps the programs with development features in dev-bins/.
+  build: cargo build --locked --release --bin agave-validator --workspace

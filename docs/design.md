@@ -228,5 +228,5 @@ system, a partition table or a mount.
 
 ## Scope
 
-The clients `jito`, `allnodes-jito`, `allnodes-harmonic`, `firedancer` and `firebam`, and the builders
+The clients `agave`, `jito`, `allnodes-jito`, `allnodes-harmonic`, `firedancer` and `firebam`, and the builders
 `native`, `jito`, `gravity`, `harmonic` and `bam`. Next: Rakurai.

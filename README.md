@@ -185,6 +185,7 @@ sv_environment: {RUST_LOG: info}       # values never show up in the output
 
 | Client | |
 |---|---|
+| `agave` | [Agave](https://github.com/anza-xyz/agave) of Anza, with the builder `native`. Anza publishes no validator program, so the host compiles it |
 | `jito` | [Jito-Solana](https://github.com/jito-foundation/jito-solana) |
 | `allnodes-jito` | [Allnodes' fork of it](https://github.com/allnodes/solana-jito) |
 | `allnodes-harmonic` | [Allnodes' fork of Harmonic Salsa](https://github.com/allnodes/solana-harmonic-jito), used by the builder `harmonic` |
