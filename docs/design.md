@@ -42,10 +42,16 @@ list needs `sv_allow_untested: true`.
   bundles/<id>/                    start.sh, environment, units, builder files
   staged  -> bundles/<id>
   current -> bundles/<id>          the only path systemd runs
+  previous -> bundles/<id>         what ran before current
+  rolled-back                      the id that `make rollback` left
 ```
 
 The bundle id is a hash of its content, so an unchanged configuration gives the same bundle.
-Only the first start, `make restart` and `make migrate` move `current`.
+Only the first start, `make restart`, `make rollback` and `make migrate` move `current`.
+
+`make rollback` restarts into `previous` the way `make restart` does, and points `staged` there too. Then
+`make restart` refuses the bundle it left: an unchanged inventory and a routine `make deploy` would stage it
+again. A change of settings gives another bundle; `-e sv_retry_rolled_back=true` tries the same one again.
 
 ## Builds
 

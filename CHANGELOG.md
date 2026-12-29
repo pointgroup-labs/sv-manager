@@ -4,7 +4,7 @@
 
 A rewrite. `make migrate` takes over a validator set up by v1; v1 stays at the tag `latest`.
 
-- `make deploy`, `activate`, `restart`, `hotswap`, `status`, `doctor`, `migrate`, `migrate-back`, `builder-stop` and
+- `make deploy`, `activate`, `restart`, `rollback`, `hotswap`, `status`, `doctor`, `migrate`, `migrate-back`, `builder-stop` and
   `builder-start`.
 - Clients `jito`, `allnodes-jito`, `allnodes-harmonic`, `firedancer` and `firebam`; block builders `native`, `jito`,
   `gravity`, `harmonic` and `bam`. Others are data files.

@@ -63,6 +63,7 @@ Already running a validator? [Take it over](docs/migrating.md) with `make migrat
 | `make deploy` | Checks the server, installs and stages. Starts only a validator that never ran, unstaked |
 | `make activate` | Waits until the validator has caught up, then starts voting if no other node votes with this identity |
 | `make restart` | Waits for a gap between leader slots, applies what is staged and checks that the validator is back |
+| `make rollback` | The same, back to the release and settings that ran before |
 | `make hotswap` | Moves voting to this host from the one that votes now, within a second |
 | `make status` | Shows service, identity, sync, votes and TPU |
 | `make doctor` | Finds what costs the validator its rewards, or soon will: an empty vote account, a missing BLS key, skipped blocks, an old version, a full or worn disk, a wrong clock |

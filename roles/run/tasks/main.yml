@@ -17,6 +17,8 @@
     cluster_rpc: "{{ sv_cluster_rpc }}"
     idle_slots: "{{ sv_restart_idle_slots }}"
     max_delinquent: "{{ sv_restart_max_delinquent }}"
+    rollback: "{{ sv_rollback | default(false) }}"  # only rollback.yml sets it; an inventory cannot
+    retry_rolled_back: "{{ sv_retry_rolled_back }}"
   check_mode: true
   changed_when: false
   register: sv_moment
@@ -65,5 +67,9 @@
     sv_unit: sv-validator.service
     sv_restarts: "{{ sv_restarted.restarts }}"
     sv_stopped_at: "{{ sv_restarted.stopped_at }}"
-    sv_way_back: Correct the settings or restore the old ones, then run `make deploy` and `make restart`.
+    sv_fix: Correct the settings or restore the old ones, then run `make deploy` and `make restart`.
+    sv_way_back: >-
+      {{ 'The bundle that ran before fails as well.' if sv_rollback | default(false)
+      else '`make rollback` goes back to the bundle that ran before. ' ~ sv_fix if sv_restarted.previous
+      else sv_fix }}
   when: not ansible_check_mode

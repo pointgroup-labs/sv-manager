@@ -37,7 +37,7 @@
 
         - name: Read the state of the host
           pointgroup.sv_manager.host_state:
-            links: ["{{ sv_root }}/current", "{{ sv_root }}/staged", "{{ sv_identity_link }}"]
+            links: ["{{ sv_root }}/current", "{{ sv_root }}/staged", "{{ sv_root }}/previous", "{{ sv_identity_link }}"]
             keypair: "{{ sv_staked_identity }}"
           become: true
           register: sv_host_state

@@ -72,7 +72,9 @@ if "exit" in argv:
     (ledger / "exits").open("a").write("exit\n")
     sys.exit()
 
-if (ledger / "crash").exists():
+# An empty file crashes every version, one with a version only that one.
+crash, version = ledger / "crash", pathlib.Path(__file__).resolve().parents[1] / "version"
+if crash.exists() and crash.read_text().strip() in ("", version.read_text().strip()):
     sys.exit("crashed on request")
 signal.signal(signal.SIGUSR1, lambda *_: (ledger / "reopened").write_text("yes"))
 (ledger / "pid").write_text(str(os.getpid()))

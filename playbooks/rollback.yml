@@ -1,0 +1,17 @@
+---
+- name: Guard
+  ansible.builtin.import_playbook: confirm.yml
+
+- name: Go back to the bundle that ran before, at a good moment
+  hosts: all
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  roles:
+    - plan
+    - role: run
+      vars: {sv_rollback: true}
+
+- name: Tell how to confirm the preview
+  ansible.builtin.import_playbook: preview.yml

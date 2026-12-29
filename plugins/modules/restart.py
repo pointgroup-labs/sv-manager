@@ -15,6 +15,8 @@ description:
     that nothing on the host keeps waiting after the operator gives up.
   - The staged bundle becomes current only right before the restart. A crash while waiting still
     brings back the bundle that ran before.
+  - With C(rollback), the bundle that ran before the current one takes the place of the staged one.
+    A later restart refuses the bundle it left, unless C(retry_rolled_back).
 options:
   root: {description: sv-manager directory on the host., type: path, required: true}
   ledger: {description: Ledger directory., type: path, required: true}
@@ -27,6 +29,8 @@ options:
   idle_slots: {description: Slots without a leader slot that a restart needs., type: int, required: true}
   max_delinquent: {description: Highest delinquent stake in percent., type: float, required: true}
   watch_seconds: {description: How long to watch the vote account., type: int, default: 20}
+  rollback: {description: Go back to the bundle that ran before., type: bool, default: false}
+  retry_rolled_back: {description: Allow the bundle that a rollback left., type: bool, default: false}
 author: Point Group Labs (@pointgroup-labs)
 """
 
@@ -71,11 +75,15 @@ def main():
             "idle_slots": {"type": "int", "required": True},
             "max_delinquent": {"type": "float", "required": True},
             "watch_seconds": {"type": "int", "default": 20},
+            "rollback": {"type": "bool", "default": False},
+            "retry_rolled_back": {"type": "bool", "default": False},
         },
         supports_check_mode=True,
     )
     node = module.params
     current, staged = f"{node['root']}/current", f"{node['root']}/staged"
+    previous_link, marker = f"{node['root']}/previous", pathlib.Path(node["root"], "rolled-back")
+    source = previous_link if node["rollback"] else staged
 
     def systemctl(*arguments, check=True):
         return module.run_command(["systemctl", *arguments], check_rc=check)[1].strip()
@@ -93,9 +101,25 @@ def main():
             path = f"{link}/{name}"
             return pathlib.Path(path).read_text() if os.path.exists(path) else ""
 
-        before, after = read(current), read(staged)
-        headers = {"before_header": f"current/{name}", "after_header": f"staged/{name}"}
-        return {**headers, "before": before, "after": after} if before != after else None
+        old, new = read(current), read(source)
+        headers = {"before_header": f"current/{name}", "after_header": f"{os.path.basename(source)}/{name}"}
+        return {**headers, "before": old, "after": new} if old != new else None
+
+    def keep(link, target):
+        if target:
+            point_link(link, target)
+        elif os.path.lexists(link):
+            os.unlink(link)
+
+    def remember():
+        """Keep the way back to the bundle that ran until now."""
+        if previous and previous != target:
+            point_link(previous_link, previous)
+        if node["rollback"]:
+            point_link(staged, target)
+            marker.write_text(f"{previous}\n")
+        elif previous != target:
+            marker.unlink(missing_ok=True)
 
     def step_back():
         if previous:
@@ -103,16 +127,34 @@ def main():
             install_unit()
         else:
             os.unlink(current)  # so that the next `make deploy` tries the first start again
+        keep(staged, was_staged)
+        keep(previous_link, earlier)
+        if left:
+            marker.write_text(f"{left}\n")
+        else:
+            marker.unlink(missing_ok=True)
 
     if not os.path.islink(staged):
         module.fail_json(msg="Nothing is installed yet. Run `make deploy` first.", refusal="not_deployed")
-    target = os.readlink(staged)
+    if node["rollback"] and not os.path.exists(previous_link):
+        module.fail_json(
+            msg="Nothing to go back to: no other bundle has run on this host.", refusal="nothing_to_roll_back"
+        )
+    target, was_staged = os.readlink(source), os.readlink(staged)
+    earlier = os.readlink(previous_link) if os.path.islink(previous_link) else None
+    left = marker.read_text().strip() if marker.exists() else ""
+    if target == left and not node["retry_rolled_back"]:
+        module.fail_json(
+            msg=f"`make rollback` left {target}. Change the settings and run `make deploy`, "
+            "or try this bundle again with `-e sv_retry_rolled_back=true`.",
+            refusal="rolled_back",
+        )
     previous = os.readlink(current) if os.path.islink(current) else None
     boots_staked = os.path.realpath(node["identity_link"]) == os.path.realpath(node["staked_keypair"])
     old_pid, old = pid(), process_of(VALIDATOR)
     leave = f"{node['root']}/{previous}/leave.sh"
     leaves = os.path.exists(leave)
-    changes_family = previous is not None and leaves != os.path.exists(f"{staged}/leave.sh")
+    changes_family = previous is not None and leaves != os.path.exists(f"{source}/leave.sh")
     node = as_running(node, old)
 
     silent = False
@@ -167,6 +209,7 @@ def main():
     point_link(current, target)
     os.utime(current, follow_symlinks=False)  # part of the confirmation code
     install_unit()
+    remember()
 
     stopped_at = time.time() if running else 0
     if running is None or not exits_by_command(old):
@@ -209,6 +252,7 @@ def main():
         reason=reason,
         wait_seconds=0,
         stopped_at=stopped_at,
+        previous=previous,
         restarts=int(systemctl("show", "--property", "NRestarts", "--value", VALIDATOR)),
     )
 

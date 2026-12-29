@@ -64,6 +64,8 @@ break the JSON.
 | `invalid_settings` | The inventory has a mistake |
 | `unsuitable_host` | The server lacks something, or another validator runs there |
 | `not_deployed` | `make deploy` has to run first |
+| `nothing_to_roll_back` | No other bundle has run on this host |
+| `rolled_back` | `make rollback` left this bundle; change the settings first |
 | `not_migrated` | There is no migration to undo |
 | `restart_first` | The validator still runs with older settings |
 | `other_identity` | The key in `keys/` is not the one in use |

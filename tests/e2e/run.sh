@@ -1,5 +1,5 @@
 #!/bin/bash
-# One scenario against a systemd container with a stub validator: lifecycle, activate, restart, port, migrate, settings, sidecar, host, agent, doctor, metrics, hotswap, failover, patches, firedancer, change, mixed or bam.
+# One scenario against a systemd container with a stub validator: lifecycle, activate, restart, rollback, port, migrate, settings, sidecar, host, agent, doctor, metrics, hotswap, failover, patches, firedancer, change, mixed or bam.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 scenario=$1
@@ -205,6 +205,38 @@ restart() {
   grep -q 'keeps crashing' "$work/out" || fail "crash loop is named"
   step "a crash loop is reported"
   on rm /mnt/solana/ledger/crash; sleep 3
+}
+
+# Version 2 crashes; `make rollback` brings back version 1, and nothing brings 2 back by accident.
+rollback() {
+  sv deploy || fail deploy
+  sv rollback && fail "rolled back with nothing before"
+  grep -q 'Nothing to go back to' "$work/out" || fail "refusal names the reason"
+  step "the first bundle has nothing to go back to"
+
+  sv activate || fail activate
+  sv deploy "-e stub=2" || fail "deploy of a new version"
+  on bash -c 'echo 2 > /mnt/solana/ledger/crash'
+  sv restart "-e stub=2" && fail "a crash loop was called a success"
+  grep -q 'make rollback` goes back' "$work/out" || fail "the report names make rollback"
+  step "a crashing new version points at make rollback"
+  sv rollback "-e stub=2" || fail rollback
+  expect "rollback runs version 1 again, staked" "$(running_version) $(identity)" "1 $staked"
+
+  sv deploy "-e stub=2" || fail "deploy with the inventory unchanged"
+  sv restart "-e stub=2" && fail "restarted into the bundle that rollback left"
+  grep -q 'make rollback` left' "$work/out" || fail "refusal names the rollback"
+  sv rollback "-e stub=2" && fail "a second rollback went forward again"
+  expect "neither restart nor rollback returns to it" "$(running_version)" 1
+
+  on rm /mnt/solana/ledger/crash
+  sv restart "-e stub=2 -e sv_retry_rolled_back=true" || fail "an explicit retry"
+  expect "an explicit retry runs it" "$(running_version)" 2
+  sv rollback "-e stub=2" || fail "rollback after the retry"
+  echo '{"stub": 2, "sv_environment": {"E2E": "changed"}}' > "$work/changed.json"
+  sv deploy "-e @$work/changed.json" || fail "deploy of changed settings"
+  sv restart "-e @$work/changed.json" || fail "restart into changed settings"
+  expect "changed settings restart as usual" "$(running_version)" 2
 }
 
 port() {
