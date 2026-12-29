@@ -32,6 +32,13 @@ def pubkey(path):
     return subprocess.run([keygen, "pubkey", path], check=True, capture_output=True, text=True).stdout.strip()
 
 
+if "set-bam-config" in argv:
+    # Like the real one: an empty --bam-url turns BAM off.
+    url = argv[argv.index("--bam-url") + 1 :] if "--bam-url" in argv else []
+    off = ledger / "bam-off"
+    off.unlink(missing_ok=True) if url and url[0].strip() else off.write_text("")
+    (ledger / "bam-config").write_text(" ".join(argv[argv.index("set-bam-config") + 1 :]))
+    sys.exit()
 if "contact-info" in argv:
     if not running.exists():
         sys.exit("validator is not up")
@@ -66,6 +73,7 @@ if (ledger / "crash").exists():
     sys.exit("crashed on request")
 signal.signal(signal.SIGUSR1, lambda *_: (ledger / "reopened").write_text("yes"))
 (ledger / "pid").write_text(str(os.getpid()))
+(ledger / "bam-off").unlink(missing_ok=True)  # a new process has BAM on, as its command line says
 (ledger / "genesis.bin").write_text("G")
 (ledger / "snapshots-dir").write_text(value("--snapshots"))
 running.write_text(pubkey(value("--identity")))
@@ -93,7 +101,10 @@ class Rpc(http.server.BaseHTTPRequestHandler):
         account = {"votePubkey": value("--vote-account"), "nodePubkey": staked,
                    "lastVote": slot - 2 if voting else 7, "activatedStake": 100}
         leader = pathlib.Path("/tmp/leader-slots")
-        me = {"pubkey": identity, "gossip": "10.0.0.1:8001", "tpuQuic": "10.0.0.1:8009",
+        # Like jito-solana: the TPU of BAM while connected, which a node allows only to a leader of this epoch.
+        bam = "--bam-url" in argv and not (ledger / "bam-off").exists() and not pathlib.Path("/tmp/bam-down").exists()
+        bam = bam and identity == staked and leader.exists() and json.loads(leader.read_text()) != []
+        me = {"pubkey": identity, "gossip": "10.0.0.1:8001", "tpuQuic": "192.0.2.50:8009" if bam else "10.0.0.1:8009",
               "tpuForwardsQuic": "10.0.0.1:8010", "version": "4.5.1", "clientId": "JitoLabs"}
         vote = {"nodePubkey": staked, "authorizedVoters": [{"epoch": 1, "authorizedVoter": staked}],
                 "blsPubkeyCompressed": "bls", "pendingDelegatorRewards": "0"}

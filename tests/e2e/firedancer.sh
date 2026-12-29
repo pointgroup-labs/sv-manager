@@ -1,20 +1,22 @@
 #!/bin/bash
-# firedancer.sh [program]: compiles the real client (or takes a finished program) and lets it read what we render for it.
+# [CLIENT=firebam] firedancer.sh [program]: compiles the real client (or takes a finished program) and lets it read
+# what we render for it, with every builder that takes it.
 # It never runs as a validator here: that takes 24 cores and 256 GB.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 work=$(mktemp -d)
 trap 'docker run --rm -v "$work:/work" ubuntu:24.04 find /work -mindepth 1 -delete; rmdir "$work"' EXIT
-python3 - "$work" <<'P'
-import pathlib, sys
+python3 - "$work" "${CLIENT:-firedancer}" <<'P'
+import pathlib, sys, yaml
 sys.path[:0] = ["plugins/module_utils", "tests/unit"]
 from test_resolver import NODE, plan
-work = pathlib.Path(sys.argv[1])
+work, client = pathlib.Path(sys.argv[1]), sys.argv[2]
 paths = {"identity_link": "/keys/identity.json", "ledger_dir": "/data/ledger", "accounts_dir": "/data/accounts", "snapshots_dir": "/data/snapshots", "log_dir": "/data"}
-for builder in ("native", "jito"):
+builders = sorted(f.parent.name for f in pathlib.Path("builders").glob("*/builder.yaml") if client in yaml.safe_load(f.read_text())["clients"])
+for builder in builders:
     for cluster in ("testnet", "mainnet"):
         # The address is needed because the container's own is private.
-        result = plan(builder=builder, cluster=cluster, client="firedancer", user="solana", params={**NODE["params"], **paths},
+        result = plan(builder=builder, cluster=cluster, client=client, user="solana", params={**NODE["params"], **paths},
                       config={"gossip": {"host": "8.8.8.8"}})
         (work / f"{builder}-{cluster}.toml").write_text(result["config"])
 source = result["release"]["source"]
@@ -67,9 +69,10 @@ grep -Eq '^WARNING .*\): .*nonsense.a' /tmp/out || fail "it does not name the wr
 echo "ok   it names a wrong setting"
 
 mkdir -m 700 -p /data/snapshots && chown solana:solana /data/snapshots
-firedancer configure init snapshots --config /work/native-testnet.toml > /tmp/out 2>&1 || fail "it refuses our snapshot directory"
+testnet=$(ls /work/*-testnet.toml | head -1)
+firedancer configure init snapshots --config "$testnet" > /tmp/out 2>&1 || fail "it refuses our snapshot directory"
 chmod 750 /data/snapshots
-firedancer configure init snapshots --config /work/native-testnet.toml > /tmp/out 2>&1 && fail "any mode does for snapshots now"
+firedancer configure init snapshots --config "$testnet" > /tmp/out 2>&1 && fail "any mode does for snapshots now"
 echo "ok   it takes a snapshot directory with mode 0700 only"
 
 as_user firedancer keys new /home/solana/key.json > /tmp/out 2>&1 || fail "keys new"
@@ -81,5 +84,15 @@ echo "ok   get-identity finds no validator, and says where it logs"
 firedancer set-identity --help > /tmp/out 2>&1 && grep -q -- --vote-history-file /tmp/out || fail "set-identity"
 for word in configure run; do firedancer "$word" --help > /tmp/out 2>&1 || fail "$word"; done
 echo "ok   it has every command that sv-manager uses"
+bam=$(grep -l '^\[tiles\.bam\]' /work/*.toml | head -1 || true)
+if [ -n "$bam" ]; then
+  install -m 644 "$bam" /tmp/config.toml
+  # Arguments it takes fail only later, at joining a validator; others fail with its usage.
+  for args in --disable "--enable --url http://203.0.113.1:50055"; do
+    as_user firedancer set-bam $args --config /tmp/config.toml > /tmp/out 2>&1 && fail "set-bam without a validator"
+    grep -q 'fd_wksp_join failed' /tmp/out || fail "set-bam $args"
+  done
+  echo "ok   it takes the set-bam arguments that sv-manager sends"
+fi
 C
 docker run --rm --privileged -v "$work:/work:ro" ubuntu:24.04 bash /work/check.sh

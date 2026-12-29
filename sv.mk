@@ -14,7 +14,7 @@ sv_play = $(if $(sv_json),@)$(if $(wildcard $(INVENTORY)),,$(error $(INVENTORY) 
 	$(if $(NODE),--limit $(NODE)) $(if $(DRYRUN),--check --diff) \
 	$(if $(CONFIRM),-e sv_confirm=$(CONFIRM)) $(if $(filter 0,$(WAIT)),$(sv_no_wait)) $(ARGS) pointgroup.sv_manager.$(1)
 
-.PHONY: deploy activate restart hotswap status doctor migrate migrate-back builder-stop help
+.PHONY: deploy activate restart hotswap status doctor migrate migrate-back builder-stop builder-start help
 
 deploy: ## Install or stage a change; starts only a new validator, unstaked
 	$(call sv_play,deploy)
@@ -40,8 +40,11 @@ migrate: ## Take over a validator that another tool installed; first with DRYRUN
 migrate-back: ## Return to the service that ran before `make migrate`
 	$(call sv_play,migrate_back)
 
-builder-stop: ## Stop the block builder's sidecar, keep the validator
+builder-stop: ## Stop the block builder: its sidecar, or BAM; the validator keeps running
 	$(call sv_play,builder_stop)
+
+builder-start: ## Start the block builder again after builder-stop, without a restart
+	$(call sv_play,builder_start)
 
 help: ## List commands
 	@echo "make <command> [ENV=testnet|mainnet] [NODE=name|all] [DRYRUN=1] [CONFIRM=<code>] [WAIT=0] [OUTPUT=json]"

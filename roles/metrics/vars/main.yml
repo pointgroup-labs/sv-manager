@@ -31,6 +31,9 @@ sv_exporter:
 sv_exporter_binary: "{{ sv_root }}/releases/solana-exporter-{{ sv_exporter.commit[:12] }}"
 
 sv_firedancer_metrics:
+  - bam_is_healthy
+  - bam_keepalive_rtt_smoothed_nanos
+  - bam_registry_selected_rtt_nanos
   - bundle_conn_state
   - replay_is_caught_up
   - replay_is_vote_account_inadmissible

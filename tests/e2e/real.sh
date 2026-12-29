@@ -74,6 +74,14 @@ if [ "$builder" = harmonic ]; then
   echo "ok   harmonic: the real scheduler accepts its flags and keeps running"
 fi
 
+if [ "$builder" = bam ]; then
+  # The admin RPC takes the switch before the snapshot is in, so this runs against the real client.
+  sv builder-stop "-e @$work/builder.yml" && sudo test -e /opt/sv-manager/bam-stopped || { show; echo "FAIL bam: builder-stop"; exit 1; }
+  sv builder-start "-e @$work/builder.yml" && ! sudo test -e /opt/sv-manager/bam-stopped || { show; echo "FAIL bam: builder-start"; exit 1; }
+  [ "$(restarts)" = 0 ] || { show; echo "FAIL bam: the switch restarted the validator"; exit 1; }
+  echo "ok   bam: the real client turns BAM off and on again while it runs"
+fi
+
 # `make hotswap` and `make activate` rely on this log line and on this flag.
 client_binary=$(echo /opt/sv-manager/releases/"$client"-*/bin/agave-validator)
 grep -qaF 'set-identity: from ' "$client_binary" || { echo "FAIL $builder: the client does not log the switch"; exit 1; }

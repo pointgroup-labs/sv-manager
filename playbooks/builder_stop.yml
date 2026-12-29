@@ -2,13 +2,18 @@
 - name: Guard
   ansible.builtin.import_playbook: confirm.yml
 
-- name: Stop the block builder's sidecar, keep the validator
+- name: Stop the block builder, keep the validator
   hosts: all
   become: true
   gather_facts: false
   serial: 1
   tasks:
-    - name: Stop the sidecar until the next `make restart`
+    - name: Resolve the settings
+      ansible.builtin.include_role:
+        name: plan
+        public: true
+
+    - name: Stop the sidecar until `make builder-start` or the next `make restart`
       ansible.builtin.systemd_service:
         name: sv-builder.service
         state: stopped
@@ -17,6 +22,11 @@
       failed_when:
         - sv_stop is failed
         - "'Could not find the requested service' not in sv_stop.msg | default('')"
+
+    - name: Turn BAM off until `make builder-start` or the next `make restart`
+      pointgroup.sv_manager.bam_switch:
+        root: "{{ sv_root }}"
+        state: "off"
 
 - name: Tell how to confirm the preview
   ansible.builtin.import_playbook: preview.yml

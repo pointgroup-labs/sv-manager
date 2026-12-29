@@ -169,6 +169,12 @@ another TPU address restores the validator's own through `ExecStopPost`, which s
 after a crash as well. `make builder-stop` stops the sidecar; the validator then builds blocks
 with its own scheduler.
 
+BAM needs no sidecar: the validator connects itself. `make builder-stop` turns that off in the
+running validator and leaves its process id in `bam-stopped`, so that status tells a stop from a
+failure; a validator started later has BAM on again. Whether it is connected comes from gossip:
+jito-solana advertises the TPU of the BAM node only while it is connected. Firedancer reports it
+in its metrics.
+
 ## Health checks
 
 `make doctor` judges the report of `make status` together with the host and the vote account, and changes nothing.
@@ -213,5 +219,5 @@ system, a partition table or a mount.
 
 ## Scope
 
-Stage 1: the clients `jito`, `allnodes-jito`, `allnodes-harmonic` and `firedancer`, and the builders
-`native`, `jito`, `gravity` and `harmonic`. Next: BAM, Rakurai.
+The clients `jito`, `allnodes-jito`, `allnodes-harmonic`, `firedancer` and `firebam`, and the builders
+`native`, `jito`, `gravity`, `harmonic` and `bam`. Next: Rakurai.

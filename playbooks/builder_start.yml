@@ -1,0 +1,32 @@
+---
+- name: Guard
+  ansible.builtin.import_playbook: confirm.yml
+
+- name: Start the block builder again, keep the validator
+  hosts: all
+  become: true
+  gather_facts: false
+  serial: 1
+  tasks:
+    - name: Resolve the settings
+      ansible.builtin.include_role:
+        name: plan
+        public: true
+
+    - name: Start the sidecar of the running bundle
+      ansible.builtin.systemd_service:
+        name: sv-builder.service
+        state: started
+        enabled: true
+      register: sv_start
+      failed_when:
+        - sv_start is failed
+        - "'Could not find the requested service' not in sv_start.msg | default('')"
+
+    - name: Turn BAM on
+      pointgroup.sv_manager.bam_switch:
+        root: "{{ sv_root }}"
+        state: "on"
+
+- name: Tell how to confirm the preview
+  ansible.builtin.import_playbook: preview.yml

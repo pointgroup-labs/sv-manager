@@ -30,7 +30,8 @@ def settings(process):
     """Return what a validator was started with. A setting that nobody made is None."""
     flags = parse(process["argv"])
     if flags.get("--config"):  # Firedancer; Python 3.10 cannot read TOML, so the bundle has the same as JSON
-        return json.loads(pathlib.Path(flags["--config"][0]).with_name("node.json").read_text())
+        written = json.loads(pathlib.Path(flags["--config"][0]).with_name("node.json").read_text())
+        return {"bam_url": None, "bam_direct": False, "public_tpu": None, **written}
 
     def first(flag):
         return (flags.get(flag) or [None])[0]
@@ -42,6 +43,9 @@ def settings(process):
         "rpc_port": first("--rpc-port"),
         "vote_account": first("--vote-account"),
         "voters": flags.get("--authorized-voter", []),
+        "bam_url": first("--bam-url"),
+        "bam_direct": "--bam-direct" in flags,
+        "public_tpu": first("--public-tpu-address"),
     }
 
 

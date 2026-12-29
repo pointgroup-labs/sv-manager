@@ -81,8 +81,35 @@ def test_default_directories_count():
 
 
 def test_an_unsupported_builder_is_named():
-    _, problems, _ = compare({**OLD, "--bam-url": ["x"]}, OLD)
-    assert "BAM" in problems[0]
+    _, problems, inventory = compare({**OLD, "--bam-url": ["x"]}, OLD)
+    assert "Set sv_builder: bam" in problems[0] and inventory == {"sv_builder": "bam"}
+    _, problems, inventory = compare({**OLD, "--rakurai-activation-program-id": ["x"]}, OLD)
+    assert "Choose another sv_builder" in problems[0] and inventory == {}
+
+
+REGISTRY = ["https://mainnet.registry.bam.jito.wtf/v1/nodes"]
+
+
+@pytest.mark.parametrize(
+    "url", ["http://frankfurt.mainnet.bam.jito.wtf", "http://mainnet.bam.jito.wtf:50055"]
+)
+def test_an_old_bam_address_becomes_the_registry(url):
+    notes, problems, inventory = compare({**OLD, "--bam-url": [url]}, {**OLD, "--bam-url": REGISTRY})
+    assert problems == [] and inventory == {} and "ends on 2027-02-01" in notes[0]
+
+
+def test_a_fixed_or_private_bam_node_is_kept():
+    old = {**OLD, "--bam-url": ["https://203.0.113.1:50056"], "--bam-direct": []}
+    _, problems, inventory = compare(old, {**OLD, "--bam-url": REGISTRY})
+    assert "this node only" in problems[0]
+    assert inventory == {"sv_builder_options": {"node_url": "https://203.0.113.1:50056"}}
+    _, _, inventory = compare(
+        {**OLD, "--bam-url": ["https://r.example/v1/nodes"]}, {**OLD, "--bam-url": REGISTRY}
+    )
+    assert inventory == {"sv_builder_options": {"registry_url": "https://r.example/v1/nodes"}}
+    notes, problems, _ = compare(old, {**OLD, "--bam-url": REGISTRY}, ["--bam-url"])
+    assert problems == [] and notes[0].endswith("(accepted)")
+    assert compare({**OLD, "--bam-url": REGISTRY}, {**OLD, "--bam-url": REGISTRY}) == ([], [], {})
 
 
 CLIENTS = {"jito": {"id": "JitoLabs"}, "fork": {"id": "JitoLabs", "marker": "FORK_MARK"}}

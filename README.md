@@ -68,7 +68,8 @@ Already running a validator? [Take it over](docs/migrating.md) with `make migrat
 | `make doctor` | Finds what costs the validator its rewards, or soon will: an empty vote account, a missing BLS key, skipped blocks, an old version, a full or worn disk, a wrong clock |
 | `make migrate` | Takes over a validator that another tool installed |
 | `make migrate-back` | Returns to the service that ran before |
-| `make builder-stop` | Stops the block builder's sidecar, keeps the validator |
+| `make builder-stop` | Stops the block builder, its sidecar or BAM; the validator keeps running |
+| `make builder-start` | Starts it again without a restart |
 
 `NODE=name` picks a host and is required when the inventory has several; `NODE=all` takes them
 one after another. Every command can be repeated. `ENV=mainnet` switches from testnet, and
@@ -86,7 +87,7 @@ sv_metrics_user: "123456"
 sv_metrics_token: "{{ lookup('env', 'GRAFANA_TOKEN') }}"
 ```
 
-A dashboard and 17 alert rules are included. [Set it up](docs/monitoring.md) in a few minutes.
+A dashboard and 19 alert rules are included. [Set it up](docs/monitoring.md) in a few minutes.
 
 ## AI agents
 
@@ -105,6 +106,7 @@ Set `sv_builder` for a host:
 | `jito` | Jito block engine | |
 | `gravity` | [Gravity](https://github.com/gravityblocks/gravity-connector) connector as a sidecar | `relay_addrs`, `connector_core` |
 | `harmonic` | [Harmonic](https://docs.harmonic.gg) scheduler as a sidecar | `region`; Harmonic must allow your identity first. Sets chrony up the way Harmonic recommends |
+| `bam` | [BAM](https://bam.dev/validators): the nearest node of Jito's registry, the next one when it fails | 2 SOL on the identity, as Jito asks |
 
 Builder settings go in `sv_builder_options`:
 
@@ -114,6 +116,25 @@ sv_builder_options:
   relay_addrs: ["tcp://<host>:<port>"]
   connector_core: 3
 ```
+
+### BAM
+
+```yaml
+sv_builder: bam
+```
+
+- `make deploy` measures from the server how far the nodes of Jito's registry are, and refuses if none is within
+  30 ms: the validator would never connect to one further away.
+- A node accepts an identity only while it has leader slots in this epoch. A spare stays unconnected until
+  `make hotswap` gives it the staked identity; `make status` says `bam: waits`.
+- `make builder-stop` turns BAM off, `make builder-start` on again, both without a restart.
+- `node_url` keeps the validator at one node, which Jito advises against. `registry_url` takes another registry.
+- `sv_client: firebam` runs [FireBAM](https://github.com/jito-foundation/firebam), Firedancer with BAM. Its mainnet
+  release 26.11.5 knows only Jito's old addresses, which end on 2027-02-01; FireBAM 26.12, so far a testnet release,
+  follows the registry. Until then `make doctor` warns about it.
+- `make migrate` takes over a validator with `--bam-url`, and an old address becomes the registry.
+
+### TPU address
 
 To advertise another TPU address, whichever builder you use:
 
@@ -135,6 +156,7 @@ sv_environment: {RUST_LOG: info}       # values never show up in the output
 | `allnodes-jito` | [Allnodes' fork of it](https://github.com/allnodes/solana-jito) |
 | `allnodes-harmonic` | [Allnodes' fork of Harmonic Salsa](https://github.com/allnodes/solana-harmonic-jito), used by the builder `harmonic` |
 | `firedancer` | [Firedancer](https://github.com/firedancer-io/firedancer), with the builders `native` and `jito`. Not yet tried on a real server |
+| `firebam` | [FireBAM](https://github.com/jito-foundation/firebam), Firedancer with BAM, used by the builder `bam` |
 
 The Allnodes clients connect to servers of Allnodes, which can change some of their settings while
 they run.

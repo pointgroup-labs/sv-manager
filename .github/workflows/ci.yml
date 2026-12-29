@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [lifecycle, activate, restart, port, migrate, settings, sidecar, host, agent, doctor, metrics, hotswap, failover, patches, firedancer, change, mixed]
+        scenario: [lifecycle, activate, restart, port, migrate, settings, sidecar, host, agent, doctor, metrics, hotswap, failover, patches, firedancer, change, mixed, bam]
         host: [{ansible: "2.18.*", ubuntu: "2204"}, {ansible: "2.22.*", ubuntu: "2404"}]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,6 +45,10 @@ jobs:
 
   real-firedancer:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        client: [firedancer, firebam]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
@@ -52,6 +56,7 @@ jobs:
         with: {python-version: "3.13"}
       - run: pip install pyyaml pytest
       - run: tests/e2e/firedancer.sh
+        env: {CLIENT: "${{ matrix.client }}"}
 
   real-client:
     runs-on: ubuntu-24.04
@@ -62,6 +67,7 @@ jobs:
           - {builder: native, client: jito}
           - {builder: jito, client: jito, xdp: "{cores: auto}"}
           - {builder: gravity, client: jito}
+          - {builder: bam, client: jito}
           - {builder: native, client: allnodes-jito}
           - {builder: harmonic, client: allnodes-harmonic}
     steps:

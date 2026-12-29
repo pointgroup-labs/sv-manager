@@ -1,6 +1,7 @@
 #!/usr/bin/python
 """Judge the state of one node: what already costs rewards, and what soon will."""
 
+import datetime
 import os
 import pathlib
 import re
@@ -18,11 +19,13 @@ options:
   local_rpc: {description: RPC of this validator., type: str, required: true}
   cluster_rpc: {description: RPC of the cluster., type: str, required: true}
   paths: {description: Directories whose disks must not fill up., type: list, elements: path, required: true}
+  min_identity_sol: {description: What the block builder asks to keep on the identity., type: float}
 author: Point Group Labs (@pointgroup-labs)
 """
 
 try:
     from ansible.module_utils.basic import AnsibleModule
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.bam import LEGACY_END, is_legacy
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.foreign import pubkey
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.nvme import (
         controllers,
@@ -38,6 +41,7 @@ try:
     )
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.solana import RpcError, rpc
 except ImportError:  # unit tests import the file directly
+    from bam import LEGACY_END, is_legacy
     from nvme import controllers, health, read_log
 
     from foreign import pubkey
@@ -133,10 +137,44 @@ def check_admission(vote, lamports, rent, epoch):
     return ("warning" if epochs < FEW_EPOCHS else "ok"), text
 
 
-def check_identity_balance(lamports):
+def check_identity_balance(lamports, minimum_sol=None):
+    if minimum_sol and lamports < minimum_sol * SOL:
+        return "warning", (
+            f"the identity holds {sol(lamports)}, Jito asks for {minimum_sol} SOL. "
+            "Without the rent of its tip account a leader makes empty blocks and logs no error"
+        )
     if lamports < LOW_IDENTITY:
         return "warning", f"the identity holds {sol(lamports)}. It pays for transactions such as tip accounts"
     return "ok", f"the identity holds {sol(lamports)}"
+
+
+def check_bam(state, today):
+    if state["stopped"]:
+        return (
+            "warning",
+            "BAM is off since `make builder-stop`, `make builder-start` turns it on without a restart",
+        )
+    if not state["scheduled"]:
+        return "ok", "BAM waits: a node accepts this identity once it has leader slots in this epoch"
+    if not state["connected"]:
+        return "problem", (
+            "not connected to BAM, although this identity has leader slots in this epoch. "
+            "The lines with BAM in the validator's log say why"
+        )
+    node = state.get("node") or state["url"]
+    if is_legacy(node) and not state.get("registry"):
+        return "warning", (
+            f"connected to BAM at {node}. Jito turns this address off on {LEGACY_END}, "
+            f"in {(LEGACY_END - today).days} days; a client that follows the registry keeps working"
+        )
+    where = (
+        f" at {state['node']}"
+        if state.get("node")
+        else f", its TPU is {state['tpu']}"
+        if state.get("tpu")
+        else ""
+    )
+    return "ok", f"connected to BAM{where}"
 
 
 def numbers(version):
@@ -254,6 +292,7 @@ def main():
             "local_rpc": {"type": "str", "required": True},
             "cluster_rpc": {"type": "str", "required": True},
             "paths": {"type": "list", "elements": "path", "required": True},
+            "min_identity_sol": {"type": "float"},
         },
         supports_check_mode=True,
     )
@@ -329,7 +368,12 @@ def main():
         ("votes", lambda: check_votes(known(status, "last_vote", "identity"))),
         ("keys", keys),
         ("admission", admission),
-        ("identity balance", lambda: check_identity_balance(rpc(cluster, "getBalance", [staked()])["value"])),
+        (
+            "identity balance",
+            lambda: check_identity_balance(
+                rpc(cluster, "getBalance", [staked()])["value"], module.params["min_identity_sol"]
+            ),
+        ),
         (
             "blocks",
             lambda: check_blocks(rpc(cluster, "getBlockProduction", [{"identity": staked()}]), staked()),
@@ -340,6 +384,8 @@ def main():
     ]
     if status["sidecar"]:
         checks.insert(1, ("sidecar", lambda: check_sidecar(status["sidecar"], enabled(SIDECAR))))
+    if "bam" in status or "bam" in status["errors"]:
+        checks.insert(1, ("bam", lambda: check_bam(known(status, "bam")["bam"], datetime.date.today())))
     for device in controllers():
         name = os.path.basename(device)
         checks.append((f"disk {name}", lambda device=device, name=name: check_wear(name, read_log(device))))

@@ -27,8 +27,8 @@ CLIENT_KEYS = {
     "tpu_modes", "warm_start", "xdp", "xdp_over_bonds",
 }  # fmt: skip
 BUILDER_KEYS = {
-    "chrony", "clients", "clusters", "config", "default_client", "dir", "flags", "forbidden_flags", "options",
-    "sidecar", "tpu_modes",
+    "chrony", "clients", "clusters", "config", "default_client", "dir", "flags", "forbidden_flags",
+    "min_identity_sol", "options", "sidecar", "tpu_modes",
 }  # fmt: skip
 SOURCE_KEYS = {"build", "commits", "git", "native", "output", "packages", "programs"}
 SIDECAR_KEYS = {"binary", "capabilities", "config", "flags", "source", "start", "stop_post"}
@@ -109,6 +109,7 @@ def resolve(node, clients, builders):
     params.update(builder.get("clusters", {}).get(cluster, {}))
     # Agave pins PoH to CPU 0 when no core is given.
     cores = {"sv_poh_core": int(params.get("poh_core") or 0)} if family == "agave" else {}
+    option_flags = {}
     for owner, definition, given in (
         ("sv_client_options", client, node.get("client_options")),
         ("sv_builder_options", builder, node.get("builder_options")),
@@ -116,6 +117,9 @@ def resolve(node, clients, builders):
         specs = definition.get("options", {})
         params.update(_options(owner, specs, given or {}, params, problems))
         cores.update({n: params.get(n) for n, spec in specs.items() if spec["type"] == "core"})
+        for name, spec in specs.items():
+            if params.get(name) is not None:
+                option_flags.update(spec.get("flags", {}))
 
     xdp_flags = _xdp(node.get("xdp") or {}, client, params, cores, problems)
     _check_cores(cores, problems)
@@ -129,7 +133,11 @@ def resolve(node, clients, builders):
         raise PlanError(problems)
 
     config = _config(node, client, builder, params, problems) if family == "firedancer" else None
-    managed = {} if config else {**client["flags"], **builder.get("flags", {}), **tpu_flags, **xdp_flags}
+    managed = (
+        {}
+        if config
+        else {**client["flags"], **builder.get("flags", {}), **option_flags, **tpu_flags, **xdp_flags}
+    )
     flags = {flag: _render(value, params) for flag, value in managed.items()}
     flags.update(node.get("flags") or {})
     problems.extend(
@@ -155,6 +163,7 @@ def resolve(node, clients, builders):
         "node": _node(config, params) if config else None,
         "new_key": client["new_key"],
         "min_cores": client.get("min_cores", 16),
+        "min_identity_sol": builder.get("min_identity_sol"),
         "version": release["version"],
         "release": release,
         "binary": client["binary"],
@@ -163,6 +172,7 @@ def resolve(node, clients, builders):
         "argv": _argv(flags),
         "chrony": builder.get("chrony"),
         "warm_start": _warm_start(client, flags),
+        "bam": _bam(flags, config),
         "sidecar": _sidecar(builder, params),
         "sidecar_processes": {_process(d["sidecar"]): name for name, d in builders.items() if "sidecar" in d},
         "xdp": {**node["xdp"], "over_bonds": client.get("xdp_over_bonds", False)}
@@ -277,7 +287,24 @@ def _node(config, params):
         "vote_account": params["vote_account"],
         # It always votes with its identity, too.
         "voters": [params["staked_identity"], *(get(config, "paths.authorized_voter_paths") or [])],
+        # Only when set, so that the file of a node without BAM stays the same.
+        **({"bam_url": get(config, "tiles.bam.url")} if get(config, "tiles.bam.enabled") else {}),
     }
+
+
+def _bam(flags, config):
+    """Return where the validator finds BAM, for checks before it starts, or None."""
+    if config:
+        return (
+            {"url": get(config, "tiles.bam.url"), "direct": False}
+            if get(config, "tiles.bam.enabled")
+            else None
+        )
+    return (
+        {"url": flags["--bam-url"], "direct": bool(flags.get("--bam-direct"))}
+        if flags.get("--bam-url")
+        else None
+    )
 
 
 def _warm_start(client, flags):

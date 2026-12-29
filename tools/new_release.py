@@ -19,14 +19,21 @@ def key(version):
     return tuple(map(int, version.split(".")))
 
 
+def stable(release):
+    # FireBAM leaves some testnet releases unmarked; only their name tells.
+    named = (release.get("name") or "").lower()
+    return not release["draft"] and not release["prerelease"] and "testnet" not in named
+
+
 def newest(releases, url):
     """Return `(version, sha256, tag)` of the newest stable release that has the archive of `url`, or None.
 
     Without `url` the client is compiled from source, and every stable release counts. Forks do not mark their
     release candidates, so the tag decides.
     """
+    releases = [r for r in releases if stable(r)]
     if url is None:
-        tags = [r["tag_name"] for r in releases if not r["draft"] and not r["prerelease"]]
+        tags = [r["tag_name"] for r in releases]
         versions = [tag.removeprefix("v") for tag in tags if re.fullmatch(r"v\d+\.\d+\.\d+", tag)]
         version = max(versions, key=key, default=None)
         return version and (version, None, f"v{version}")
@@ -36,7 +43,7 @@ def newest(releases, url):
     found = {}
     for release in releases:
         match = re.fullmatch(tag, release["tag_name"])
-        if not match or release["draft"] or release["prerelease"]:
+        if not match:
             continue
         for asset in release["assets"]:
             digest = asset.get("digest") or ""
@@ -48,12 +55,14 @@ def newest(releases, url):
 
 
 def add(text, version, sha256, commit):
-    """Return the client file with this version as the default and first in the tested list."""
+    """Return the client file with this version as the default and first in the lists that lack it."""
+    client = yaml.safe_load(text)
     text, defaults = re.subn(r"(?m)^  default: .*$", f"  default: {version}", text)
-    lists = 1
-    if sha256:
+    lists = commits = 1
+    if sha256 and version not in client["release"].get("tested", {}):
         text, lists = re.subn(r"(?m)^  tested:$", f"  tested:\n    {version}: {sha256}", text)
-    text, commits = re.subn(r"(?m)^  commits:$", f"  commits:\n    {version}: {commit}", text)
+    if version not in client["source"]["commits"]:
+        text, commits = re.subn(r"(?m)^  commits:$", f"  commits:\n    {version}: {commit}", text)
     if (defaults, lists, commits) != (1, 1, 1):
         raise ValueError("the client file needs one `default`, one `tested` and one `commits`")
     return text
@@ -71,8 +80,10 @@ def main():
     found = newest(ask(f"repos/{repository}/releases?per_page=50"), client["release"].get("url"))
     if found is None:
         sys.exit(f"{repository} has no stable release with this archive; did its name change?")
-    if key(found[0]) > max(map(key, client["source"]["commits"])):
-        commit = ask(f"repos/{repository}/commits/{found[2]}")["sha"]
+    # Not the newest commit: a client may list a testnet release above its default.
+    if key(found[0]) > key(str(client["release"]["default"])):
+        known = client["source"]["commits"].get(found[0])
+        commit = known or ask(f"repos/{repository}/commits/{found[2]}")["sha"]
         path.write_text(add(text, *found[:2], commit))
         print(found[0])
 

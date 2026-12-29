@@ -1,5 +1,5 @@
 #!/bin/bash
-# One scenario against a systemd container with a stub validator: lifecycle, activate, restart, port, migrate, settings, sidecar, host, agent, doctor, metrics, hotswap, failover, patches, firedancer, change or mixed.
+# One scenario against a systemd container with a stub validator: lifecycle, activate, restart, port, migrate, settings, sidecar, host, agent, doctor, metrics, hotswap, failover, patches, firedancer, change, mixed or bam.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 scenario=$1
@@ -11,7 +11,8 @@ work=$(mktemp -d)
 cleanup() {
   # Loop devices belong to the Docker host and outlive the container.
   docker exec "$name" bash -c 'umount /mnt/solana; for f in /srv/*.img; do losetup -j "$f" | cut -d: -f1 | xargs -r losetup -d; done' >/dev/null 2>&1 || true
-  docker rm -f "$name" "$name-b" >/dev/null 2>&1 || true
+  # With -v: the image declares volumes, which would stay behind with every run.
+  docker rm -f -v "$name" "$name-b" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -896,6 +897,62 @@ PY
   grep -Eo 'Nobody voted for about [0-9.]+ s' "$work/out"
   expect "Agave takes over" "$(voters)" "$staked $spare"
   expect "with the votes of Firedancer" "$(on cat "$ledger/vote_history-$staked.bin")" "votes of firedancer"
+}
+
+# Jito's registry and one BAM node, both on the container's loopback.
+bam() {
+  on bash -ec 'mkdir -p /srv/registry/v1
+echo "{\"nodes\": [{\"ip\": \"127.0.0.1\", \"grpc_port\": 8903, \"region\": \"here\"}]}" > /srv/registry/v1/nodes
+systemd-run --quiet --unit bam-registry python3 -m http.server 8902 --bind 127.0.0.1 --directory /srv/registry
+systemd-run --quiet --unit bam-node python3 -c "import socket; s = socket.create_server((\"127.0.0.1\", 8903))
+while True: s.accept()[0].close()"'
+  cat > "$work/builder.yml" <<B
+sv_builder: bam
+sv_builder_options: {registry_url: "http://127.0.0.1:8902/v1/nodes"}
+B
+  judged() { # <check>=<level> ...
+    make -s doctor INVENTORY="$work/inventory/testnet.yml" ARGS="-e @$work/builder.yml" OUTPUT=json > "$work/json" 2> "$work/out" || true
+    python3 - "$work/json" "$@" <<'PY' || { cat "$work/json" >> "$work/out"; fail "doctor: $*"; }
+import json, sys
+found = {c["check"]: c["level"] for c in json.load(open(sys.argv[1]))["hosts"]["node"]["report"]["checks"]}
+wrong = [pair for pair in sys.argv[2:] if found[pair.split("=")[0]] != pair.split("=")[1]]
+sys.exit(f"{wrong}, found {found}" if wrong else 0)
+PY
+  }
+  bam_status() { sv status "-e @$work/builder.yml" || fail status; grep -o 'bam: [^"]*' "$work/out" | head -1; }
+
+  on bash -c 'echo "{\"nodes\": [{\"ip\": \"192.0.2.1\", \"grpc_port\": 50056, \"region\": \"far\"}]}" > /srv/registry/v1/nodes'
+  sv deploy "-e @$work/builder.yml" && fail "deployed although no BAM node answers"
+  grep -q 'No BAM node answers' "$work/out" || fail "the refusal names the reason"
+  step "a host that reaches no BAM node is refused"
+  on bash -c 'echo "{\"nodes\": [{\"ip\": \"127.0.0.1\", \"grpc_port\": 8903, \"region\": \"here\"}]}" > /srv/registry/v1/nodes'
+  sv deploy "-e @$work/builder.yml" || fail deploy
+  on grep -q -- '--shred-receiver-address' /opt/sv-manager/current/start.sh || fail "the flags of Jito's example"
+  expect "an unstaked node waits for leader slots" "$(bam_status)" "bam: waits: a BAM node accepts this identity once it has leader slots in this epoch"
+  sv activate "-e @$work/builder.yml" || fail activate
+  on bash -c 'echo [5, 6] > /tmp/leader-slots'
+  expect "a leader connects" "$(bam_status)" "bam: connected, TPU 192.0.2.50:8009"
+  judged bam=ok "identity balance=ok"
+
+  sv builder-stop "-e @$work/builder.yml" || fail builder-stop
+  expect "builder-stop turns BAM off in the running validator" "$(on cat /mnt/solana/ledger/bam-config)" "--bam-url"
+  expect "status tells a stop from a failure" "$(bam_status)" "bam: off since \`make builder-stop\`, \`make builder-start\` turns it on"
+  judged bam=warning
+  sv builder-stop "-e @$work/builder.yml" || fail "builder-stop again"
+  grep -q 'changed=0' "$work/out" || fail "a second stop changes nothing"
+  before=$(main_pid)
+  sv builder-start "-e @$work/builder.yml" || fail builder-start
+  expect "builder-start turns it on without a restart" \
+    "$(on cat /mnt/solana/ledger/bam-config) $(main_pid)" "--bam-url http://127.0.0.1:8902/v1/nodes $before"
+  expect "and it connects again" "$(bam_status)" "bam: connected, TPU 192.0.2.50:8009"
+
+  on touch /tmp/bam-down
+  judged bam=problem
+  step "a leader without BAM is a problem"
+
+  docker cp -q plugins/module_utils/bam.py "$name:/tmp/bam.py" && docker cp -q plugins/module_utils/solana.py "$name:/tmp/solana.py"
+  on python3 -E -s /tmp/bam.py /tmp/bam.prom /opt/sv-manager http://127.0.0.1:8899 http://127.0.0.1:8900 agave
+  expect "the collector writes the state" "$(on grep -v '#' /tmp/bam.prom | tr '\n' ' ')" "sv_bam_stopped 0 sv_bam_scheduled 1 sv_bam_connected 0 "
 }
 
 "$scenario"

@@ -7,6 +7,11 @@ import os
 import pathlib
 import re
 
+try:
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.bam import LEGACY_END, is_legacy
+except ImportError:  # unit tests import the file directly
+    from bam import LEGACY_END, is_legacy
+
 NAMES = ("agave-validator", "solana-validator", "fdctl", "firedancer")
 SHORT = {"-i": "--identity", "-l": "--ledger", "-o": "--log"}
 RENAMED = {
@@ -44,10 +49,11 @@ HANDLED = ("--identity", "--authorized-voter", "--log")
 CLUSTER_FLAGS = ("--entrypoint", "--known-validator")
 # The vote history lives here. Without it the validator could contradict its own votes.
 NEVER_ACCEPTED = ("--ledger", "--tower")
+# What a flag says about the block builder, and the builder of sv-manager that does the same.
 BUILDERS = {
-    "--bam-url": "BAM",
-    "--rakurai-activation-program-id": "Rakurai",
-    "--enable-scheduler-bindings": "an external scheduler, such as Harmonic",
+    "--bam-url": ("BAM", "bam"),
+    "--rakurai-activation-program-id": ("Rakurai", None),
+    "--enable-scheduler-bindings": ("an external scheduler, such as Harmonic", None),
 }
 TIP_FLAGS = (
     "--commission-bps",
@@ -254,6 +260,25 @@ def xdp(flags, version):
     return settings
 
 
+def compare_bam(old, new):
+    """Take the BAM flags out of both; return `(notes, problems, inventory)` when both connect to BAM."""
+    url, direct = (old.pop("--bam-url", None) or [""])[0], old.pop("--bam-direct", None) is not None
+    planned = (new.pop("--bam-url", None) or [""])[0]
+    new.pop("--bam-direct", None)
+    change = f"--bam-url: {url} -> {planned}"
+    if url == planned:
+        return [], [], {}
+    if direct:
+        return [], [f"{change}; it used this node only"], {"sv_builder_options": {"node_url": url}}
+    if is_legacy(url) or ".bam.jito.wtf" in url:
+        return (
+            [f"{change}, the registry, which picks the nearest node; the old address ends on {LEGACY_END}"],
+            [],
+            {},
+        )
+    return [], [change], {"sv_builder_options": {"registry_url": url}}
+
+
 def compare(old, new, accepted=(), versions=("0.0", "0.0")):
     """Return `(notes, problems, inventory)` for a move from flags `old` to flags `new`."""
     old, new = dict(old), dict(new)
@@ -276,6 +301,15 @@ def compare(old, new, accepted=(), versions=("0.0", "0.0")):
         if name == "sv_tpu":
             inventory[name]["mode"] = "relayer"
 
+    if "--bam-url" in old and "--bam-url" in new:
+        bam_notes, bam_problems, bam_inventory = compare_bam(old, new)
+        notes += bam_notes
+        if "--bam-url" in accepted:
+            notes += [f"{problem} (accepted)" for problem in bam_problems]
+        else:
+            problems += bam_problems
+            inventory.update(bam_inventory)
+
     old_xdp, new_xdp = xdp(old, versions[0]), xdp(new, versions[1])
     if old_xdp != new_xdp:
         change = (
@@ -294,10 +328,14 @@ def compare(old, new, accepted=(), versions=("0.0", "0.0")):
         if flag in accepted and flag not in NEVER_ACCEPTED:
             notes.append(f"{change} (accepted)")
         elif flag in BUILDERS and flag not in new:
+            builder, ours = BUILDERS[flag]
             problems.append(
-                f"{flag}: this validator works with {BUILDERS[flag]}, the planned builder does not. "
-                f"Choose another sv_builder, or give it up with sv_migrate_accept: [{flag}]"
+                f"{flag}: this validator works with {builder}, the planned builder does not. "
+                f"{f'Set sv_builder: {ours}' if ours else 'Choose another sv_builder'}, "
+                f"or give it up with sv_migrate_accept: [{flag}]"
             )
+            if ours:
+                inventory["sv_builder"] = ours
         elif flag in CLUSTER_FLAGS and flag in new:
             notes.append(change)
         else:

@@ -4,9 +4,12 @@
 
 A rewrite. `make migrate` takes over a validator set up by v1; v1 stays at the tag `latest`.
 
-- `make deploy`, `activate`, `restart`, `hotswap`, `status`, `doctor`, `migrate`, `migrate-back` and `builder-stop`.
-- Clients `jito`, `allnodes-jito`, `allnodes-harmonic` and `firedancer`; block builders `native`, `jito`,
-  `gravity` and `harmonic`. Others are data files.
+- `make deploy`, `activate`, `restart`, `hotswap`, `status`, `doctor`, `migrate`, `migrate-back`, `builder-stop` and
+  `builder-start`.
+- Clients `jito`, `allnodes-jito`, `allnodes-harmonic`, `firedancer` and `firebam`; block builders `native`, `jito`,
+  `gravity`, `harmonic` and `bam`. Others are data files.
+- BAM through Jito's registry: `make deploy` checks that a node is near enough, `make status`, `make doctor` and the
+  alerts tell a connected node from a spare that waits for leader slots, and `make migrate` replaces old addresses.
 - For AI agents: `AGENTS.md`, the skill `operate-validator`, `OUTPUT=json` and `WAIT=0`.
 - `CONFIRM=<code>` runs exactly the change that `DRYRUN=1` showed. Mainnet requires it.
 - Fast restarts: the validator saves its state on every clean stop and starts from it without looking for a snapshot.

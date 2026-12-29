@@ -1,0 +1,10 @@
+# Written by sv-manager
+[Unit]
+Description=Read whether the validator is connected to BAM every minute
+
+[Timer]
+OnActiveSec=5
+OnUnitActiveSec=1min
+
+[Install]
+WantedBy=timers.target

@@ -135,3 +135,17 @@ groups:
         annotations:
           summary: "{{ $labels.validator }}: {{ $value | printf \"%.1f\" }} % of the memory is left"
           description: The kernel may end the validator.
+      - alert: BamDisconnected
+        expr: sv_bam_connected == 0 and on (validator) sv_bam_scheduled == 1
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.validator }} is not connected to BAM"
+          description: Its identity leads slots in this epoch, which get no blocks from BAM. `make doctor` says more.
+      - alert: BamOff
+        expr: sv_bam_stopped == 1
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.validator }}: BAM is off since `make builder-stop`"
+          description: "`make builder-start` turns it on without a restart."

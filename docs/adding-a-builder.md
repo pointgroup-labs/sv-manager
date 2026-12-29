@@ -3,7 +3,8 @@
 Neither needs code. Copy the closest file and change it:
 
 - a client: [`clients/jito.yaml`](../clients/jito.yaml)
-- a builder that only needs flags: [`builders/jito/builder.yaml`](../builders/jito/builder.yaml)
+- a builder that only needs flags: [`builders/jito/builder.yaml`](../builders/jito/builder.yaml), or
+  [`builders/bam/builder.yaml`](../builders/bam/builder.yaml) for one that Firedancer runs too
 - a builder with its own process: [`builders/gravity/`](../builders/gravity) if it is built from source,
   [`builders/harmonic/`](../builders/harmonic) if the client's release contains it
 
@@ -13,12 +14,13 @@ A builder file can hold:
 |---|---|
 | `default_client` | Client used when the host does not set `sv_client` |
 | `clients` | Clients and versions it works with, such as `{jito: ">=4.5.0,<4.6.0"}` |
-| `options` | Settings for `sv_builder_options`: `type` (`int`, `str`, `list`, or `core` for a CPU core of its own), `required`, `default`, `min`, `max`, `choices` |
+| `options` | Settings for `sv_builder_options`: `type` (`int`, `str`, `list`, or `core` for a CPU core of its own), `required`, `default`, `min`, `max`, `choices`, and `flags` that the setting adds when it is given |
 | `clusters` | Values that differ between testnet and mainnet |
 | `flags` | Validator flags; `"{name}"` takes an option or cluster value, `true` is a bare flag |
 | `chrony` | Time settings the builder asks for, a file that replaces `/etc/chrony/chrony.conf` (a backup is kept) |
 | `config` | The same for clients with a configuration file, such as Firedancer: nested settings as in that file |
 | `forbidden_flags` | Flags that must not be set with this builder |
+| `min_identity_sol` | What the identity should hold; `make doctor` warns below it |
 | `tpu_modes` | Allowed values of `sv_tpu.mode` |
 | `sidecar` | The process to run next to the validator: `source` to build or `binary` in the client's release, `config`, `flags`, `capabilities`, `start` and `stop_post` commands |
 
@@ -55,4 +57,5 @@ to `tests/unit/test_resolver.py` when you contribute one.
 
 `tools/new_release.py <client>` puts the newest stable release, its checksum and its commit into the client's file. The workflow
 [`new-releases.yml`](../.github/workflows/new-releases.yml) does that for all clients and opens a pull request for each.
-It has no schedule yet; its file says how to turn on a daily run.
+It has no schedule yet; its file says how to turn on a daily run. A release named for testnet never becomes the
+default, even unmarked; list its commit by hand to offer it through `sv_client_version`.

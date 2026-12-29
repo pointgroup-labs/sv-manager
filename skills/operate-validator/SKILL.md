@@ -36,7 +36,7 @@ and ask again if the preview differs.
 | Replace a voting server that is dead | `make activate NODE=<the second server>` |
 | Take over a validator that something else installed | `make migrate` |
 | Undo `make migrate` | `make migrate-back` |
-| Stop only the block builder's process | `make builder-stop` |
+| Stop only the block builder: its sidecar, or BAM | `make builder-stop`; `make builder-start` undoes it |
 
 ## Reading the result
 

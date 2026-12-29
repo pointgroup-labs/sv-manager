@@ -94,10 +94,16 @@
 
 - name: Create the directories
   ansible.builtin.file:
-    path: "{{ item }}"
+    path: "{{ item.path }}"
     state: directory
+    owner: "{{ item.owner }}"
     mode: "0755"
-  loop: ["{{ sv_metrics_dir }}", "{{ sv_disk_health_dir }}"]
+  loop:
+    - {path: "{{ sv_metrics_dir }}", owner: root}
+    # The reader of BAM writes here too, as sv-metrics; the reader of the disks runs as root.
+    - {path: "{{ sv_disk_health_dir }}", owner: "{{ 'root' if ansible_check_mode else 'sv-metrics' }}"}
+  loop_control:
+    label: "{{ item.path }}"
 
 - name: Store the token
   ansible.builtin.copy:
@@ -116,23 +122,29 @@
     validate: "{{ omit if ansible_check_mode else sv_alloy_binary ~ ' validate %s' }}"
   notify: Restart the sender
 
-- name: Install the reader of NVMe health
+- name: Install the readers of NVMe health and of the connection to BAM
   ansible.builtin.copy:
-    src: "{{ role_path }}/../../plugins/module_utils/nvme.py"
-    dest: "{{ sv_metrics_dir }}/nvme.py"
+    src: "{{ role_path }}/../../plugins/module_utils/{{ item }}"
+    dest: "{{ sv_metrics_dir }}/{{ item }}"
     mode: "0644"
+  loop: [nvme.py, bam.py, solana.py]
 
 - name: Write the units
   ansible.builtin.template:
     src: "{{ item.unit }}.j2"
     dest: "/etc/systemd/system/{{ item.unit }}"
     mode: "0644"
-  loop:
-    - {unit: sv-metrics.slice, restart: Restart the sender}
-    - {unit: sv-metrics.service, restart: Restart the sender}
-    - {unit: sv-exporter.service, restart: Restart the exporter}
-    - {unit: sv-disk-health.service, restart: []}
-    - {unit: sv-disk-health.timer, restart: []}
+  loop: "{{ sv_units + (sv_bam_units if sv_plan.bam is not none else []) }}"
+  vars:
+    sv_units:
+      - {unit: sv-metrics.slice, restart: Restart the sender}
+      - {unit: sv-metrics.service, restart: Restart the sender}
+      - {unit: sv-exporter.service, restart: Restart the exporter}
+      - {unit: sv-disk-health.service, restart: []}
+      - {unit: sv-disk-health.timer, restart: []}
+    sv_bam_units:
+      - {unit: sv-bam-state.service, restart: []}
+      - {unit: sv-bam-state.timer, restart: []}
   loop_control:
     label: "{{ item.unit }}"
   register: sv_metrics_units
@@ -144,8 +156,28 @@
     state: started
     enabled: true
     daemon_reload: "{{ sv_metrics_units is changed }}"
-  loop: [sv-exporter.service, sv-disk-health.timer, sv-metrics.service]
+  loop: "{{ ['sv-exporter.service', 'sv-disk-health.timer', 'sv-metrics.service'] + (['sv-bam-state.timer'] if sv_plan.bam is not none else []) }}"
   when: not ansible_check_mode
+
+- name: Remove the reader of BAM from a validator without it
+  when: sv_plan.bam is none
+  block:
+    - name: Stop it
+      ansible.builtin.systemd_service:
+        name: sv-bam-state.timer
+        state: stopped
+        enabled: false
+      register: sv_bam_stopped
+      failed_when: sv_bam_stopped is failed and 'Could not find the requested service' not in sv_bam_stopped.msg | default('')
+
+    - name: Remove its files
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/sv-bam-state.service
+        - /etc/systemd/system/sv-bam-state.timer
+        - "{{ sv_disk_health_dir }}/bam.prom"
 
 - name: Apply the changes
   ansible.builtin.meta: flush_handlers

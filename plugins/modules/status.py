@@ -17,22 +17,37 @@ author: Point Group Labs (@pointgroup-labs)
 
 try:
     from ansible.module_utils.basic import AnsibleModule
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils import bam as bam_state
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.service import (
         SIDECAR,
         UNITS,
         VALIDATOR,
         as_running,
+        exits_by_command,
         installed,
         process_of,
+        settings,
     )
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.solana import (
         RpcError,
+        ask,
         read_vote,
         rpc,
     )
 except ImportError:  # unit tests import the file directly
-    from service import SIDECAR, UNITS, VALIDATOR, as_running, installed, process_of
-    from solana import RpcError, read_vote, rpc
+    import bam as bam_state
+
+    from service import (
+        SIDECAR,
+        UNITS,
+        VALIDATOR,
+        as_running,
+        exits_by_command,
+        installed,
+        process_of,
+        settings,
+    )
+    from solana import RpcError, ask, read_vote, rpc
 
 
 DELINQUENT_SLOTS = 128  # as in Agave
@@ -42,7 +57,7 @@ def host_of(address):
     return (address or "").rpartition(":")[0]
 
 
-def read(node, call=rpc):
+def read(node, call=rpc, metrics=bam_state.read_metrics):
     """Return what the validator and the cluster say. A failed read lands in `errors`, never a guess."""
     report = {"errors": {}}
 
@@ -74,12 +89,41 @@ def read(node, call=rpc):
         address = peer.get("tpuQuic")
         return {"tpu": address, "tpu_is_local": host_of(address) == host_of(peer["gossip"])}
 
+    def bam():
+        state = {"url": node["bam_url"], "stopped": node["bam_stopped"]}
+        if not state["stopped"]:
+            state.update(
+                bam_state.read_state(
+                    lambda method, params: ask(node, method, params, call),
+                    node["firedancer"],
+                    node.get("public_tpu"),
+                    node["bam_url"],
+                    metrics,
+                )
+            )
+        return {"bam": state}
+
     add("identity", identity)
     add("health", lambda: {"health": call(node["local_rpc"], "getHealth")})
     add("slot", slot)
     add("last_vote", last_vote)
     add("tpu", tpu)
+    if node.get("bam_url"):
+        add("bam", bam)
     return report
+
+
+def describe_bam(state):
+    if state["stopped"]:
+        return "off since `make builder-stop`, `make builder-start` turns it on"
+    if not state["scheduled"]:
+        return "waits: a BAM node accepts this identity once it has leader slots in this epoch"
+    if not state["connected"]:
+        return "not connected, although this identity has leader slots in this epoch"
+    where = (
+        f" to {state['node']}" if state.get("node") else f", TPU {state['tpu']}" if state.get("tpu") else ""
+    )
+    return f"connected{where}" + (f", {state['rtt_ms']} ms" if state.get("rtt_ms") else "")
 
 
 def describe(report):
@@ -94,6 +138,8 @@ def describe(report):
         ),
         "tpu": lambda r: f"{r['tpu']} ({'this host' if r['tpu_is_local'] else elsewhere})",
     }
+    if "bam" in report or "bam" in report["errors"]:
+        texts["bam"] = lambda r: describe_bam(r["bam"])
     errors = report["errors"]
     return [
         f"{name.replace('_', ' ')}: " + (f"unknown ({errors[name]})" if name in errors else text(report))
@@ -112,7 +158,15 @@ def main():
         },
         supports_check_mode=True,
     )
-    node = as_running(module.params, process_of(VALIDATOR))
+    process = process_of(VALIDATOR)
+    node = as_running(module.params, process)
+    running = settings(process) if process else {}
+    node.update(
+        bam_url=running.get("bam_url"),
+        bam_stopped=bool(process) and bam_state.stopped(node["root"], process["pid"]),
+        firedancer=bool(process) and not exits_by_command(process),
+        public_tpu=running.get("public_tpu"),
+    )
 
     def link(path):
         return os.path.basename(os.readlink(path)) if os.path.islink(path) else "none"

@@ -1,0 +1,39 @@
+# https://bam.dev/validators -- the validator takes the nearest node of Jito's registry, within 30 ms, and moves to
+# the next one when a node fails. A node accepts an identity only while it has leader slots in this epoch.
+default_client: jito
+clients: {jito: ">=4.5.1", allnodes-jito: ">=4.5.1", firebam: ">=26.11.5"}
+tpu_modes: [own, custom]
+options:
+  block_engine_url: {type: str}
+  registry_url: {type: str}
+  # Jito advises against a fixed node: when it fails, nothing moves the validator to another one.
+  node_url: {type: str, flags: {--bam-direct: true}}
+clusters:
+  testnet:
+    bam_registry: https://testnet.registry.bam.jito.wtf/v1/nodes
+    default_block_engine: https://testnet.block-engine.jito.wtf
+    shred_receiver: shredstream.testnet.block-engine.jito.wtf:1002
+  mainnet:
+    bam_registry: https://mainnet.registry.bam.jito.wtf/v1/nodes
+    default_block_engine: https://mainnet.block-engine.jito.wtf
+    shred_receiver: shredstream.mainnet.block-engine.jito.wtf:1002
+# Jito's advice. Without the rent of its tip account, about 0.0015 SOL each epoch, a leader makes empty blocks
+# and logs no error.
+min_identity_sol: 2
+flags:
+  --bam-url: "{node_url|registry_url|bam_registry}"
+  --block-engine-url: "{block_engine_url|default_block_engine}"
+  --shred-receiver-address: "{shred_receiver}"
+forbidden_flags: [--enable-scheduler-bindings]
+config:
+  tiles:
+    bundle:
+      enabled: true
+      url: "{block_engine_url|default_block_engine}"
+      tip_payment_program_addr: "{tip_payment_program}"
+      tip_distribution_program_addr: "{tip_distribution_program}"
+      tip_distribution_authority: "{merkle_root_authority}"
+      commission_bps: "{commission_bps}"
+    bam:
+      enabled: true
+      url: "{node_url|registry_url|bam_url|bam_registry}"

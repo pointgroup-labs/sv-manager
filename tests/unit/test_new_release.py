@@ -1,3 +1,4 @@
+import new_release
 import yaml
 from new_release import add, newest
 
@@ -50,3 +51,37 @@ def test_a_client_without_an_archive():
         "release": {"default": "26.11.5"},
         "source": {"commits": {"26.11.5": "dd", "26.11.4": "cc"}},
     }
+
+
+def test_a_testnet_release_is_skipped_even_unmarked():
+    releases = [
+        {**release("v26.12.1", prerelease=True), "name": "Firedancer Testnet v26.12.1"},
+        {**release("v26.12.0"), "name": "Firedancer Testnet v26.12.0"},
+        {**release("v26.11.5"), "name": "Firedancer Mainnet v26.11.5"},
+        {**release("v26.11.4"), "name": None},
+    ]
+    assert newest(releases, None) == ("26.11.5", None, "v26.11.5")
+
+
+def test_a_listed_version_becomes_the_default_only():
+    text = "release:\n  default: 26.11.5\nsource:\n  commits:\n    26.12.1: aa\n    26.11.5: cc\n"
+    new = add(text, "26.12.1", None, "aa")
+    assert new.count("26.12.1: aa") == 1  # PyYAML would quietly take a duplicate key
+    assert yaml.safe_load(new)["release"] == {"default": "26.12.1"}
+
+
+def test_a_mainnet_fix_below_a_listed_testnet_release(tmp_path, monkeypatch, capsys):
+    (tmp_path / "x.yaml").write_text(
+        "release:\n  default: 26.11.5\nsource:\n  git: https://github.com/a/b.git\n"
+        "  commits:\n    26.12.1: aa\n    26.11.5: cc\n"
+    )
+    answers = {
+        "repos/a/b/releases?per_page=50": [release("v26.12.1", prerelease=True), release("v26.11.6")],
+        "repos/a/b/commits/v26.11.6": {"sha": "dd"},
+    }
+    monkeypatch.setattr(new_release, "CLIENTS", tmp_path)
+    monkeypatch.setattr(new_release, "ask", answers.__getitem__)
+    monkeypatch.setattr("sys.argv", ["new_release.py", "x"])
+    new_release.main()
+    assert capsys.readouterr().out == "26.11.6\n"
+    assert yaml.safe_load((tmp_path / "x.yaml").read_text())["release"]["default"] == "26.11.6"

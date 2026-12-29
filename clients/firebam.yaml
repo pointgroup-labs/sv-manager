@@ -1,0 +1,18 @@
+# https://github.com/jito-foundation/firebam, Firedancer with BAM, by Jito. It runs with the builder bam.
+extends: firedancer
+release:
+  default: 26.11.5
+source:
+  git: https://github.com/jito-foundation/firebam.git
+  commits:
+    26.12.1: 8d371ad5367815a2487475ebbe01119fdce7e8a1  # a testnet release
+    26.11.5: 56192be9662d01d58b2ec69e8cbce6119dcf4862
+  packages: [build-essential]
+  native: true
+  output: build
+  programs: [firedancer]
+  build: make -j"$(nproc)" firedancer
+# 26.11 knows only these addresses, which Jito turns off on 2027-02-01. 26.12 follows the registry from them.
+clusters:
+  testnet: {bam_url: "http://testnet.bam.jito.wtf:50055"}
+  mainnet: {bam_url: "http://mainnet.bam.jito.wtf:50055"}

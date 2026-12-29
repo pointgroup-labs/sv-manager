@@ -49,3 +49,9 @@
   pointgroup.sv_manager.try_patches:
     source: "{{ sv_plan.release.source }}"
   when: sv_patches | length > 0 and not sv_patched.stat.exists
+
+- name: Measure the way to BAM
+  pointgroup.sv_manager.bam_probe:
+    url: "{{ sv_plan.bam.url }}"
+    direct: "{{ sv_plan.bam.direct }}"
+  when: sv_plan.bam is not none

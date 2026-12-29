@@ -1,0 +1,16 @@
+# Written by sv-manager
+[Unit]
+Description=Read whether the validator is connected to BAM
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -E -s {{ sv_metrics_dir }}/bam.py {{ sv_disk_health_dir }}/bam.prom {{ sv_root }} http://127.0.0.1:{{ sv_rpc_port }} {{ sv_cluster_rpc }} {{ sv_plan.family }} {{ sv_tpu.address if sv_tpu.mode == 'custom' else '' }}
+Slice=sv-metrics.slice
+User=sv-metrics
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths={{ sv_disk_health_dir }}
+InaccessiblePaths=-{{ sv_keys_dir }}
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+CPUSchedulingPolicy=idle

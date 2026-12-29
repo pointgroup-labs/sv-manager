@@ -14,7 +14,7 @@
         enabled: false
       register: sv_stopped
       failed_when: sv_stopped is failed and 'Could not find the requested service' not in sv_stopped.msg | default('')
-      loop: [sv-metrics.service, sv-exporter.service, sv-disk-health.timer]
+      loop: [sv-metrics.service, sv-exporter.service, sv-disk-health.timer, sv-bam-state.timer]
 
     - name: Remove the files, the directory with the token last
       ansible.builtin.file:
@@ -26,6 +26,8 @@
         - /etc/systemd/system/sv-exporter.service
         - /etc/systemd/system/sv-disk-health.service
         - /etc/systemd/system/sv-disk-health.timer
+        - /etc/systemd/system/sv-bam-state.service
+        - /etc/systemd/system/sv-bam-state.timer
         - /var/lib/sv-metrics
         - "{{ sv_disk_health_dir }}"
         - "{{ sv_metrics_dir }}"

@@ -91,6 +91,9 @@ tests:
       - {series: 'node_timex_sync_status{validator="a"}', values: 0x500}
       - {series: 'node_memory_MemAvailable_bytes{validator="a"}', values: 4x500}
       - {series: 'node_memory_MemTotal_bytes{validator="a"}', values: 100x500}
+      - {series: 'sv_bam_scheduled{validator="a",cluster="mainnet"}', values: 1x500}
+      - {series: 'sv_bam_connected{validator="a",cluster="mainnet"}', values: 0x500}
+      - {series: 'sv_bam_stopped{validator="c",cluster="mainnet"}', values: 1x500}
     promql_expr_test:
       # Two servers of one vote account raise one alert, not two.
       - expr: count by (alertname) (ALERTS{alertstate="firing"})
@@ -111,6 +114,8 @@ tests:
           - {labels: '{alertname="DiskFailing"}', value: 1}
           - {labels: '{alertname="ClockWrong"}', value: 1}
           - {labels: '{alertname="MemoryLow"}', value: 1}
+          - {labels: '{alertname="BamDisconnected"}', value: 1}
+          - {labels: '{alertname="BamOff"}', value: 1}
 
   - name: a vote account that lasts four epochs
     interval: 1m
@@ -121,3 +126,14 @@ tests:
       - expr: count by (alertname) (ALERTS{alertstate="firing"})
         eval_time: 5m
         exp_samples: [{labels: '{alertname="VoteAccountLow"}', value: 1}]
+
+  - name: a spare without leader slots waits for BAM, and a short stop is fine
+    interval: 1m
+    input_series:
+      - {series: 'sv_bam_scheduled{validator="a",cluster="mainnet"}', values: 0x100}
+      - {series: 'sv_bam_connected{validator="a",cluster="mainnet"}', values: 0x100}
+      - {series: 'sv_bam_stopped{validator="b",cluster="mainnet"}', values: 0x10 1x30 0x60}
+    promql_expr_test:
+      - expr: ALERTS
+        eval_time: 90m
+        exp_samples: []
