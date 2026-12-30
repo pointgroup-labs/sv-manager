@@ -54,6 +54,9 @@ SERVICE = {
 SIDECAR_SERVICE = {
     **SERVICE,
     "RestartPreventExitStatus": re.compile(r"\d+( \d+)*"),
+    "RestartSec": re.compile(r"\d+(ms|s|min)?"),
+    "StartLimitBurst": re.compile(r"\d+"),
+    "StartLimitIntervalSec": re.compile(r"\d+(ms|s|min)?"),
     "TimeoutStopSec": re.compile(r"\d+(ms|s|min)?"),
 }
 

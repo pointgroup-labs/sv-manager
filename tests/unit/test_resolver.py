@@ -357,6 +357,7 @@ def test_the_secrets_of_a_release_are_checked(tmp_path, secrets, reason):
         ('url: "{dist}/scheduler"', 'url: "{dist}/{identity}"', "nothing is called identity"),
         ("files: [client.crt, client.key]", "files: []", "uses {files} but lists no files"),
         ('Status: "78 79"', 'Status: "78 79", TimeoutStopSec: 1h', "TimeoutStopSec: '1h' is not a value"),
+        ('Status: "78 79"', 'Status: "78 79", StartLimitBurst: x', "StartLimitBurst: 'x' is not a value"),
     ],
 )
 def test_a_mistake_in_a_published_sidecar_is_named(tmp_path, old, new, reason):

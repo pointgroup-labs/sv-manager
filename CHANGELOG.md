@@ -29,6 +29,7 @@ A rewrite. `make migrate` takes over a validator set up by v1; v1 stays at the t
   service with `sv_service`.
 - A builder can extend another and run a sidecar published as one program, checked by its sha256, with secrets in
   its URL and files from `keys/<host>/`. When only the sidecar changes, `make restart` restarts the sidecar alone.
+- A builder sets its sidecar's restart delay and start limit, so a sidecar that keeps failing can stay off.
 - `make builder-stop` keeps a sidecar off until `make builder-start`, also across restarts; `make status` and
   `make doctor` say why it is off.
 - On mainnet, snapshots also come from [Snappie](https://snappie.sh), a known validator that only serves them.

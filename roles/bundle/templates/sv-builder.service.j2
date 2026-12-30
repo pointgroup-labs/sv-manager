@@ -12,7 +12,10 @@
 [Unit]
 Description=Block builder sidecar ({{ sv_plan.builder }})
 After=sv-validator.service
-StartLimitIntervalSec=0
+StartLimitIntervalSec={{ sidecar.service.StartLimitIntervalSec | default(0) }}
+{% if sidecar.service.StartLimitBurst is defined %}
+StartLimitBurst={{ sidecar.service.StartLimitBurst }}
+{% endif %}
 # Written by `make builder-stop` or by the sidecar itself; `make builder-start` removes it.
 ConditionPathExists=!/var/lib/sv-builder/stop
 
@@ -36,8 +39,8 @@ ExecStopPost={{ fill(sidecar.stop_post) }}
 Environment={{ (name ~ '=' ~ fill(value)) | replace('%', '%%') | to_json }}
 {% endfor %}
 Restart=always
-RestartSec=2
-{% for name, value in sidecar.service.items() %}
+RestartSec={{ sidecar.service.RestartSec | default(2) }}
+{% for name, value in sidecar.service.items() if name not in ('RestartSec', 'StartLimitBurst', 'StartLimitIntervalSec') %}
 {{ name }}={{ value }}
 {% endfor %}
 LimitNOFILE=1000000

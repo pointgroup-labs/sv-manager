@@ -6,7 +6,7 @@ sidecar:
   release: {url: "{dist}/program", sha256: "{program_sha256}", secrets: [dist]}
   files: [client.crt]
   start: "{binary} run"
-  service: {RestartPreventExitStatus: "79"}
+  service: {RestartPreventExitStatus: "79", StartLimitIntervalSec: "600", StartLimitBurst: "3"}
   environment: {STUB_MODE: published}
   flags:
     --identity: "{identity}"

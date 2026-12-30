@@ -479,6 +479,7 @@ IN
   expect "the sidecar gets its flags, files and settings" "$(on cat /mnt/solana/ledger/program-args)" \
     "v1 published run --identity $staked --cert $files/client.crt --stop-file /var/lib/sv-builder/stop"
   expect "its file belongs to the validator's user" "$(on stat -c '%U %a' "$files/client.crt")" "solana 600"
+  expect "the builder sets the start limit" "$(on systemctl show -P StartLimitBurst sv-builder)" "3"
   on grep -rqs s3cret /opt/sv-manager /etc/systemd/system && fail "the secret is on the host"
   step "the secret stays off the host"
 

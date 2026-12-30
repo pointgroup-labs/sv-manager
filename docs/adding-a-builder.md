@@ -73,8 +73,10 @@ sv_builder_secrets: {dist: "https://dist.example.com/<token>"}  # or from ansibl
   `make rollback` returns to the earlier ones.
 - In `flags`, `{identity}` is the address of the staked identity and `{stop_file}` is
   `/var/lib/sv-builder/stop`; `{state_dir}` is `/var/lib/sv-builder`, a directory the sidecar may write.
-- `service` takes `RestartPreventExitStatus`, `TimeoutStopSec`, `Nice`, `CPUAffinity`, `MemoryMax` and
-  `MemorySwapMax`; `environment` sets variables of the sidecar, which may use the same names as `flags`.
+- `service` takes `RestartPreventExitStatus`, `RestartSec` (2 s unless set), `TimeoutStopSec`, `Nice`,
+  `CPUAffinity`, `MemoryMax` and `MemorySwapMax`, and `StartLimitBurst` with `StartLimitIntervalSec` to
+  leave a sidecar that keeps failing stopped (unset, systemd restarts it forever). `environment` sets
+  variables of the sidecar, which may use the same names as `flags`.
 
 The sidecar does not start while `{stop_file}` exists. `make builder-stop` writes it with
 `sv_builder_stop_reason`, and `make builder-start` removes it; `make restart` and a reboot leave it. A
