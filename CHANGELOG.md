@@ -27,6 +27,10 @@ A rewrite. `make migrate` takes over a validator set up by v1; v1 stays at the t
 - `sv_metrics_url` sends metrics to Grafana Cloud or any Prometheus. A dashboard and alert rules are in `monitoring/`.
 - XDP with `sv_xdp`, environment variables with `sv_environment`, and the `Nice`, CPUs and memory limits of the
   service with `sv_service`.
+- A builder can extend another and run a sidecar published as one program, checked by its sha256, with secrets in
+  its URL and files from `keys/<host>/`. When only the sidecar changes, `make restart` restarts the sidecar alone.
+- `make builder-stop` keeps a sidecar off until `make builder-start`, also across restarts; `make status` and
+  `make doctor` say why it is off.
 - On mainnet, snapshots also come from [Snappie](https://snappie.sh), a known validator that only serves them.
 - `sv_patches` compiles the client with your own patches, next to the validator or on `sv_build_host`.
 - A misspelled variable, an identity exchanged by accident and an impossible setting are refused.

@@ -7,6 +7,7 @@ argument_specs:
       sv_vote_account: {type: str, required: true, description: "Vote account address."}
       sv_builder: {type: str, default: native, description: "Who builds blocks. A folder in sv_builder_paths."}
       sv_builder_options: {type: dict, default: {}, description: "Options listed in the builder's builder.yaml."}
+      sv_builder_secrets: {type: dict, default: {}, no_log: true, description: "Secrets in the URL of the sidecar's release. Never shown."}
       sv_client: {type: str, default: "", description: "Validator client. Empty takes the builder's default."}
       sv_client_version: {type: str, default: "", description: "Client version. Empty takes the tested default."}
       sv_client_options: {type: dict, default: {}, description: "Options listed in the client's file."}
@@ -30,6 +31,7 @@ argument_specs:
       sv_restart_idle_slots: {type: int, default: 4000, description: "Slots without a leader slot that a restart of a voting validator needs, 4000 is ~15 min."}
       sv_restart_max_delinquent: {type: float, default: 5, description: "Do not restart while more stake than this is delinquent, in percent."}
       sv_restart_wait_minutes: {type: int, default: 360, description: "Longest wait for a good moment."}
+      sv_builder_stop_reason: {type: str, default: make builder-stop, description: "Why `make builder-stop` keeps the sidecar off; `make status` shows it."}
       sv_client_paths: {type: list, elements: path, description: "Directories with client files."}
       sv_builder_paths: {type: list, elements: path, description: "Directories with builder folders."}
       sv_user: {type: str, default: solana, description: "User that runs the validator."}

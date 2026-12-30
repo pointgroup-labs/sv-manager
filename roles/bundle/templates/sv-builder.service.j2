@@ -1,10 +1,20 @@
 # Written by sv-manager
 {% set sidecar = sv_plan.sidecar %}
 {% set config = '/run/sv-builder/config' %}
+{% set host = {'{binary}': sv_sidecar_binary, '{config}': config, '{files}': sv_sidecar_files_dir | default(''), '{identity}': sv_staked_pubkey, '{state_dir}': '/var/lib/sv-builder', '{stop_file}': '/var/lib/sv-builder/stop'} %}
+{% macro fill(text) -%}
+{%- set out = namespace(text=text) -%}
+{%- for name, value in host.items() -%}
+{%- set out.text = out.text | replace(name, value) -%}
+{%- endfor -%}
+{{ out.text }}
+{%- endmacro %}
 [Unit]
 Description=Block builder sidecar ({{ sv_plan.builder }})
 After=sv-validator.service
 StartLimitIntervalSec=0
+# Written by `make builder-stop` or by the sidecar itself; `make builder-start` removes it.
+ConditionPathExists=!/var/lib/sv-builder/stop
 
 [Service]
 User={{ sv_user }}
@@ -12,17 +22,24 @@ RuntimeDirectory=sv-builder
 RuntimeDirectoryMode=0700
 # ExecStopPost still needs the configuration.
 RuntimeDirectoryPreserve=yes
+StateDirectory=sv-builder
 {% if sidecar.config is defined %}
 ExecStartPre={{ sv_root }}/current/builder-config {{ sv_root }}/current/builder.conf {{ config }}
 {% endif %}
-ExecStart={{ sidecar.start | replace('{binary}', sv_sidecar_binary) | replace('{config}', config) }}{% for word in sidecar.argv %} {{ word | replace('%', '%%') | replace('$', '$$') | to_json }}{% endfor %}
+ExecStart={{ fill(sidecar.start) }}{% for word in sidecar.argv %} {{ fill(word) | replace('%', '%%') | replace('$', '$$') | to_json }}{% endfor %}
 
 {% if sidecar.stop_post is defined %}
 # Runs after a crash too.
-ExecStopPost={{ sidecar.stop_post | replace('{binary}', sv_sidecar_binary) | replace('{config}', config) }}
+ExecStopPost={{ fill(sidecar.stop_post) }}
 {% endif %}
+{% for name, value in sidecar.environment | dictsort %}
+Environment={{ (name ~ '=' ~ fill(value)) | replace('%', '%%') | to_json }}
+{% endfor %}
 Restart=always
 RestartSec=2
+{% for name, value in sidecar.service.items() %}
+{{ name }}={{ value }}
+{% endfor %}
 LimitNOFILE=1000000
 AmbientCapabilities={{ sidecar.capabilities | default([]) | join(' ') }}
 CapabilityBoundingSet={{ sidecar.capabilities | default([]) | join(' ') }}

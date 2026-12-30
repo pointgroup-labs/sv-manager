@@ -1,5 +1,8 @@
+import os
+
 import pytest
 
+from service import changes_only_sidecar, sidecar_stopped
 from solana import RpcError, moment, next_gap
 
 NODE = {"local_rpc": "local", "idle_slots": 100, "max_delinquent": 5}
@@ -81,3 +84,41 @@ def test_a_bad_moment(changes, reason):
 def test_an_unknown_schedule_is_an_error(changes):
     with pytest.raises(RpcError):
         moment(NODE, "Me", answers(**changes))
+
+
+def bundle(path, files):
+    path.mkdir()
+    for name, text in files.items():
+        (path / name).write_text(text)
+    return path
+
+
+UNIT = "sv-builder.service"
+
+
+@pytest.mark.parametrize(
+    "new, expected",
+    [
+        ({"start.sh": "a", UNIT: "flags 2"}, True),
+        ({"start.sh": "a", UNIT: "flags 1", "builder.conf": "x"}, True),
+        ({"start.sh": "b", UNIT: "flags 2"}, False),  # the validator changes too
+        ({"start.sh": "a", UNIT: "flags 1"}, False),  # nothing changes
+        ({"start.sh": "a"}, True),  # the sidecar goes away
+    ],
+)
+def test_a_bundle_that_changes_only_the_sidecar(tmp_path, new, expected):
+    old = bundle(tmp_path / "old", {"start.sh": "a", UNIT: "flags 1"})
+    assert changes_only_sidecar(old, bundle(tmp_path / "new", new)) is expected
+
+
+def test_the_stop_file_says_why_and_since_when(tmp_path):
+    stop = tmp_path / "stop"
+    assert sidecar_stopped(stop) is None
+    stop.write_text("tripped at unix 1: lost the link\n")
+    os.utime(stop, (0, 0))
+    assert sidecar_stopped(stop) == {
+        "reason": "tripped at unix 1: lost the link",
+        "since": "1970-01-01 00:00 UTC",
+    }
+    stop.write_text("")
+    assert sidecar_stopped(stop)["reason"] == "no reason given"

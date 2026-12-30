@@ -49,7 +49,7 @@ migrate: ## Take over a validator that another tool installed; first with DRYRUN
 migrate-back: ## Return to the service that ran before `make migrate`
 	$(call sv_play,migrate_back)
 
-builder-stop: ## Stop the block builder: its sidecar, or BAM; the validator keeps running
+builder-stop: ## Stop the block builder, the validator keeps running: a sidecar until builder-start, BAM also until a restart
 	$(call sv_play,builder_stop)
 
 builder-start: ## Start the block builder again after builder-stop, without a restart

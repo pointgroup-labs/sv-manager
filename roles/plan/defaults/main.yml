@@ -2,6 +2,7 @@
 # What to run
 sv_builder: native
 sv_builder_options: {}
+sv_builder_secrets: {}
 sv_client: ""
 sv_client_version: ""
 sv_client_options: {}
@@ -24,6 +25,7 @@ sv_migrate_accept: []
 sv_restart_idle_slots: 4000
 sv_restart_max_delinquent: 5
 sv_restart_wait_minutes: 360
+sv_builder_stop_reason: make builder-stop
 
 # Where definitions come from; a private repository adds its own directories
 sv_client_paths: ["{{ role_path }}/../../clients"]

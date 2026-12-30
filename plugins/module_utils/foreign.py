@@ -128,7 +128,14 @@ def sidecars(names, proc="/proc"):
             continue
         for position, word in enumerate(words[:2]):  # a script comes after its interpreter
             if os.path.basename(word) in names and unit:
-                found.append({"name": os.path.basename(word), "unit": unit[1], "argv": words[position + 1 :]})
+                found.append(
+                    {
+                        "name": os.path.basename(word),
+                        "unit": unit[1],
+                        "argv": words[position + 1 :],
+                        "pid": int(directory.name),
+                    }
+                )
                 break
     return found
 
@@ -253,6 +260,16 @@ def compare_sidecar(old, process, new, builder, accepted=()):
     return notes, problems, {}
 
 
+def missing_sidecar(process, stopped, accepted=()):
+    """Like `compare`, for the builder's `process` that the plan runs and nothing runs now."""
+    if stopped:
+        return [f"{process}: not running -> stays off since {stopped['since']}: {stopped['reason']}"], [], {}
+    change = f"{process}: not running -> runs beside the validator"
+    if process in accepted:
+        return [f"{change} (accepted)"], [], {}
+    return [], [f"{change}; accept it, or keep it off with `make builder-stop` first"], {}
+
+
 def compare_client(old, new, clients, accepted=()):
     """Return `(notes, problems, inventory)` for a move from `(client, version)` to another."""
     notes, problems, inventory = [], [], {}
@@ -276,7 +293,7 @@ def environment(pid):
     return dict(word.split("=", 1) for word in words if "=" in word)
 
 
-def compare_environment(old, new, accepted=()):
+def compare_environment(old, new, accepted=(), what="environment variable", where="sv_environment"):
     """Like `compare`. `new` holds SHA-256 sums; values may be secrets and are never shown."""
     notes, problems = [], []
     for name, value in sorted(old.items()):
@@ -284,12 +301,12 @@ def compare_environment(old, new, accepted=()):
             continue
         if new.get(name) == hashlib.sha256(value.encode()).hexdigest():
             continue
-        change = f"environment variable {name}: {'another value' if name in new else 'gone'}"
+        change = f"{what} {name}: {'another value' if name in new else 'gone'}"
         if name in accepted:
             notes.append(f"{change} (accepted)")
         else:
-            problems.append(f"{change}; its value belongs in sv_environment")
-    notes += [f"environment variable {name}: new" for name in sorted(set(new) - set(old))]
+            problems.append(f"{change}; its value belongs in {where}")
+    notes += [f"{what} {name}: new" for name in sorted(set(new) - set(old))]
     return notes, problems, {}
 
 

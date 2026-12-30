@@ -13,11 +13,35 @@
         name: plan
         public: true
 
-    - name: Stop the sidecar until `make builder-start` or the next `make restart`
+    - name: Look for a sidecar unit
+      ansible.builtin.stat:
+        path: /etc/systemd/system/sv-builder.service
+      register: sv_sidecar_unit
+
+    - name: Keep the sidecar off until `make builder-start`, across restarts
+      when: sv_plan.sidecar is not none or sv_sidecar_unit.stat.exists
+      block:
+        - name: Create the sidecar's state directory
+          ansible.builtin.file:
+            path: /var/lib/sv-builder
+            state: directory
+            owner: "{{ sv_user }}"
+            group: "{{ sv_user }}"
+            mode: "0755"
+
+        # Its unit does not start while the file exists; a sidecar that reads it leaves by itself.
+        - name: Write the reason
+          ansible.builtin.copy:
+            content: "{{ sv_builder_stop_reason }}\n"
+            dest: /var/lib/sv-builder/stop
+            owner: "{{ sv_user }}"
+            group: "{{ sv_user }}"
+            mode: "0644"
+
+    - name: Stop the sidecar
       ansible.builtin.systemd_service:
         name: sv-builder.service
         state: stopped
-        enabled: false
       register: sv_stop
       failed_when:
         - sv_stop is failed

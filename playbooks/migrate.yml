@@ -57,9 +57,12 @@
         sidecar: "{{ sv_plan.sidecar.process if sv_plan.sidecar is not none else '' }}"
         sidecar_argv: "{{ sv_plan.sidecar.argv if sv_plan.sidecar is not none else [] }}"
         sidecar_processes: "{{ sv_plan.sidecar_processes }}"
+        sidecar_environment: "{{ dict(sv_sidecar_environment.keys() | zip(sv_sidecar_environment.values() | map('hash', 'sha256'))) }}"
         environment: "{{ dict(sv_environment.keys() | zip(sv_environment.values() | map('string') | map('hash', 'sha256'))) }}"
         service: "{{ sv_plan.service }}"
         accepted: "{{ sv_migrate_accept }}"
+      vars:
+        sv_sidecar_environment: "{{ sv_plan.sidecar.environment if sv_plan.sidecar is not none else {} }}"
       register: sv_legacy
 
     - name: Differences that need no decision

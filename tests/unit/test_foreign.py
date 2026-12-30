@@ -10,6 +10,7 @@ from foreign import (
     compare_environment,
     compare_sidecar,
     identify,
+    missing_sidecar,
     parse,
     processes,
     pubkey,
@@ -171,7 +172,7 @@ def test_a_builder_process_is_found_and_compared(tmp_path):
     process(tmp_path, 1, ["/opt/harmonic-scheduler", *argv], "hs.service")
     process(tmp_path, 2, ["/bin/other"], "x.service")
     (found,) = sidecars(["harmonic-scheduler"], tmp_path)
-    assert (found["name"], found["unit"]) == ("harmonic-scheduler", "hs.service")
+    assert (found["name"], found["unit"], found["pid"]) == ("harmonic-scheduler", "hs.service", 1)
     new = ["--strategy", "fba", "--remote-tpu-url", "http://t"]
     _, problems, _ = compare_sidecar(found, "harmonic-scheduler", new, "harmonic")
     assert len(problems) == 1 and "mrev -> fba" in problems[0]
@@ -349,3 +350,33 @@ def test_unit_settings_that_sv_service_does_not_keep_are_differences():
     assert notes == ["Nice: new, -5"] and not problems
     unset = {"Nice": 0, "MemoryMax": "infinity"}
     assert unit_settings("old.service", lambda name: UNIT_SETTINGS[name], unset) == ([], [], {})
+
+
+def test_a_sidecar_that_does_not_run_now_is_a_difference():
+    assert missing_sidecar("scheduler", None) == (
+        [],
+        [
+            "scheduler: not running -> runs beside the validator; accept it, "
+            "or keep it off with `make builder-stop` first"
+        ],
+        {},
+    )
+    assert missing_sidecar("scheduler", None, ["scheduler"])[0] == [
+        "scheduler: not running -> runs beside the validator (accepted)"
+    ]
+    stopped = {"since": "2026-12-30 10:00 UTC", "reason": "maintenance"}
+    assert missing_sidecar("scheduler", stopped) == (
+        ["scheduler: not running -> stays off since 2026-12-30 10:00 UTC: maintenance"],
+        [],
+        {},
+    )
+
+
+def test_the_environment_of_the_old_sidecar_is_compared():
+    old = {"LANDED_CHECK": "0", "RUST_LOG": "info", "PATH": "/bin"}
+    new = {"RUST_LOG": hashlib.sha256(b"info").hexdigest()}
+    notes, problems, _ = compare_environment(old, new, (), "scheduler variable", "the sidecar's environment")
+    assert problems == [
+        "scheduler variable LANDED_CHECK: gone; its value belongs in the sidecar's environment"
+    ]
+    assert notes == []

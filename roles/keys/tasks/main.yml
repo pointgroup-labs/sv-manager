@@ -66,5 +66,45 @@
     mode: "0600"
   no_log: true
 
+# Named after their checksums like a release, so the running sidecar keeps its files until `make restart`,
+# `make rollback` finds the earlier ones, and the deploy removes those that no bundle names.
+- name: Install the files of the builder's sidecar
+  when: sv_sidecar_files | length > 0
+  vars:
+    sv_sidecar_files: "{{ (sv_plan.sidecar or {}).files | default([]) }}"
+  block:
+    - name: Read their checksums
+      ansible.builtin.stat:
+        path: "{{ sv_local_keys_dir }}/{{ item }}"
+        checksum_algorithm: sha256
+      loop: "{{ sv_sidecar_files }}"
+      delegate_to: localhost
+      become: false
+      register: sv_sidecar_checksums
+
+    - name: Name their directory
+      ansible.builtin.set_fact:
+        sv_sidecar_files_dir: >-
+          {{ sv_root }}/releases/builder-files-{{ (sv_sidecar_files | zip(sv_sidecar_checksums.results
+          | map(attribute='stat.checksum')) | flatten | join(' ') | hash('sha256'))[:12] }}
+
+    - name: Create their directory
+      ansible.builtin.file:
+        path: "{{ sv_sidecar_files_dir }}"
+        state: directory
+        owner: "{{ sv_user }}"
+        group: "{{ sv_user }}"
+        mode: "0700"
+
+    - name: Copy them from {{ sv_local_keys_dir }}
+      ansible.builtin.copy:
+        src: "{{ sv_local_keys_dir }}/{{ item }}"
+        dest: "{{ sv_sidecar_files_dir }}/{{ item }}"
+        owner: "{{ sv_user }}"
+        group: "{{ sv_user }}"
+        mode: "0600"
+      loop: "{{ sv_sidecar_files }}"
+      no_log: true
+
 - name: Read the public keys
   ansible.builtin.include_tasks: pubkeys.yml

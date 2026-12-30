@@ -2,8 +2,10 @@
 
 import hashlib
 import json
+import os
 import pathlib
 import re
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -18,7 +20,7 @@ except ImportError:  # unit tests import the file directly
 # Clients of one family start, stop and switch their identity alike. The value is where their settings go.
 FAMILIES = {"agave": "flags", "firedancer": "config"}
 FILES = {"agave": ["start.sh", "stop.sh"], "firedancer": ["start.sh", "leave.sh"]}
-REFERENCE = re.compile(r"\{([a-z_|]+)\}")
+REFERENCE = re.compile(r"\{([a-z_][a-z0-9_|]*)\}")
 CORES = re.compile(r"\d+(-\d+)?(,\d+(-\d+)?)*")
 ADDRESS = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
 CLIENT_KEYS = {
@@ -27,12 +29,19 @@ CLIENT_KEYS = {
     "tpu_modes", "warm_start", "xdp", "xdp_over_bonds",
 }  # fmt: skip
 BUILDER_KEYS = {
-    "boost", "chrony", "clients", "clusters", "config", "default_client", "dir", "flags", "forbidden_flags",
-    "min_identity_sol", "options", "sidecar", "tpu_modes",
+    "boost", "chrony", "clients", "clusters", "config", "default_client", "dir", "extends", "flags",
+    "forbidden_flags", "min_identity_sol", "options", "sidecar", "tpu_modes",
 }  # fmt: skip
 BOOST_KEYS = {"mint", "program", "source", "token_cli", "trees"}
 SOURCE_KEYS = {"build", "commits", "git", "native", "output", "packages", "programs"}
-SIDECAR_KEYS = {"binary", "capabilities", "config", "flags", "source", "start", "stop_post"}
+SIDECAR_KEYS = {
+    "binary", "capabilities", "config", "environment", "files", "flags", "release", "service", "source",
+    "start", "stop_post",
+}  # fmt: skip
+SIDECAR_RELEASE_KEYS = {"secrets", "sha256", "url"}
+# The unit of the sidecar fills these in on the host.
+HOST_VALUES = ("files", "identity", "state_dir", "stop_file")
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 MERGED_KEYS = ("clusters", "flags", "options", "tpu_modes")
 # What sv_service may set in sv-validator.service, in a form systemd takes. Nice is checked as a number.
 SIZE = re.compile(r"\d+[KMGTP]?|infinity")
@@ -41,6 +50,11 @@ SERVICE = {
     "Nice": None,
     "MemoryMax": SIZE,
     "MemorySwapMax": SIZE,
+}
+SIDECAR_SERVICE = {
+    **SERVICE,
+    "RestartPreventExitStatus": re.compile(r"\d+( \d+)*"),
+    "TimeoutStopSec": re.compile(r"\d+(ms|s|min)?"),
 }
 
 
@@ -98,9 +112,12 @@ def version_matches(version, constraint):
 
 def resolve(node, clients, builders):
     problems = []
-    builder = _pick("builder", node.get("builder"), builders)
+    builder = _extend(_pick("builder", node.get("builder"), builders), builders)
     _check_definition("builder", node["builder"], builder, BUILDER_KEYS, ("default_client", "clients"))
     _check_definition("the sidecar of", node["builder"], builder.get("sidecar", {}), SIDECAR_KEYS, ())
+    release = builder.get("sidecar", {}).get("release", {})
+    needed = ("url", "sha256") if release else ()
+    _check_definition("the sidecar release of", node["builder"], release, SIDECAR_RELEASE_KEYS, needed)
     _check_definition("the boost of", node["builder"], builder.get("boost", {}), BOOST_KEYS, ())
     client_name = node.get("client") or builder["default_client"]
     client = _inherit(_pick("client", client_name, clients), clients)
@@ -145,6 +162,7 @@ def resolve(node, clients, builders):
     if problems:
         raise PlanError(problems)
 
+    sidecar = _sidecar(node["builder"], builder, params, node.get("builder_secrets") or [], problems)
     config = _config(node, client, builder, params, problems) if family == "firedancer" else None
     managed = (
         {}
@@ -186,11 +204,11 @@ def resolve(node, clients, builders):
         "chrony": builder.get("chrony"),
         "warm_start": _warm_start(client, flags),
         "bam": _bam(flags, config),
-        "sidecar": _sidecar(builder, params),
+        "sidecar": sidecar,
         "boost": {**builder["boost"], "forward_to": params.get("boost_forward_to")}
         if params.get("boost")
         else None,
-        "sidecar_processes": {_process(d["sidecar"]): name for name, d in builders.items() if "sidecar" in d},
+        "sidecar_processes": _processes(builders),
         "service": {name: str(value) for name, value in (node.get("service") or {}).items()},
         "xdp": {**node["xdp"], "over_bonds": client.get("xdp_over_bonds", False)}
         if node.get("xdp")
@@ -331,15 +349,88 @@ def _warm_start(client, flags):
 
 
 def _process(sidecar):
+    if "release" in sidecar:
+        return pathlib.PurePosixPath(urlsplit(sidecar["release"]["url"]).path).name
     return pathlib.Path(sidecar.get("binary") or sidecar["source"]["artifact"]).name
 
 
-def _sidecar(builder, params):
+def _processes(builders):
+    """Map the program of each builder's sidecar to the builder, for finding it on a host."""
+    found = {}
+    for name in builders:
+        try:
+            sidecar = _extend(builders[name], builders).get("sidecar")
+            process = _process(sidecar) if sidecar else None
+        except (KeyError, TypeError, PlanError):
+            continue  # its own plan reports what is wrong with it
+        if process and NAME.fullmatch(process):
+            found[process] = name
+    return found
+
+
+def _sidecar(name, builder, params, secrets, problems):
+    """Return the sidecar's settings. Secrets keep their `{name}`; only the download fills them in."""
+    release = builder.get("sidecar", {}).get("release", {})
+    wanted = release.get("secrets", [])
+    problems.extend(
+        f"sv_builder_secrets.{secret} is required by builder {name}"
+        for secret in wanted
+        if secret not in secrets
+    )
+    problems.extend(
+        f"sv_builder_secrets.{secret} is unknown, builder {name} uses: {', '.join(wanted) or 'none'}"
+        for secret in secrets
+        if secret not in wanted
+    )
     if "sidecar" not in builder:
         return None
     sidecar = {"start": "{binary}", **builder["sidecar"]}
-    flags = {flag: _render(value, params) for flag, value in sidecar.pop("flags", {}).items()}
-    return {**sidecar, "argv": _argv(flags), "process": _process(sidecar)}
+    sources = [key for key in ("binary", "source", "release") if key in sidecar]
+    if len(sources) != 1:
+        problems.append(
+            f"the sidecar of {name} needs one of binary, source or release, got {sources or 'none'}"
+        )
+        return None
+    values = {**params, **{value: f"{{{value}}}" for value in HOST_VALUES}}
+    flags = {flag: _render(value, values) for flag, value in sidecar.pop("flags", {}).items()}
+    if release:
+        problems.extend(
+            f"the secret {secret} of {name} has the name of a setting"
+            for secret in wanted
+            if secret in values
+        )
+        url = _render(release.get("url"), {**params, **{secret: f"{{{secret}}}" for secret in wanted}})
+        checksum = _render(release.get("sha256"), params)
+        if not re.fullmatch("[0-9a-f]{64}", str(checksum)):
+            problems.append(f"the sidecar of {name} needs the sha256 of its release, got {checksum!r}")
+        sidecar["release"] = {"url": url, "sha256": checksum, "secrets": wanted}
+    process = _process(sidecar)
+    if not NAME.fullmatch(process):
+        problems.append(
+            f"the sidecar of {name}: the release URL must end with the program's name, got {process!r}"
+        )
+    problems.extend(
+        f"the sidecar of {name}: {file!r} is not a file name"
+        for file in sidecar.get("files", [])
+        if not NAME.fullmatch(str(file))
+    )
+    if not sidecar.get("files") and "{files}" in json.dumps([flags, sidecar.get("environment", {})]):
+        problems.append(f"the sidecar of {name} uses {{files}} but lists no files")
+    environment = {key: str(_render(value, values)) for key, value in sidecar.get("environment", {}).items()}
+    problems.extend(
+        f"the sidecar of {name}: {key} is not a valid variable name"
+        for key in environment
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key)
+    )
+    service = sidecar.get("service", {})
+    _check_service(service, problems, f"the sidecar of {name}: service", SIDECAR_SERVICE)
+    return {
+        **sidecar,
+        "environment": environment,
+        "service": {key: str(value) for key, value in service.items()},
+        "argv": _argv(flags),
+        "process": process,
+    }
 
 
 def _pick(kind, name, known):
@@ -347,6 +438,39 @@ def _pick(kind, name, known):
     if name not in names:
         raise PlanError([f"unknown {kind} {name!r}, choose one of: {', '.join(names)}"])
     return known[name]
+
+
+def _extend(builder, builders, seen=()):
+    """Return the builder with what it leaves out taken from the one it `extends`."""
+    if "extends" not in builder:
+        return builder
+    name = builder["extends"]
+    if name not in builders or name in seen:
+        raise PlanError([f"a builder extends {name!r}, which is unknown or extends it in turn"])
+    parent = dict(_extend(builders[name], builders, (*seen, name)))
+    # Files of the parent stay in its directory.
+    moved = {
+        key: os.path.relpath(pathlib.Path(parent["dir"], parent[key]), builder["dir"])
+        for key in ("chrony",)
+        if key in parent
+    }
+    if "config" in parent.get("sidecar", {}):
+        config = os.path.relpath(pathlib.Path(parent["dir"], parent["sidecar"]["config"]), builder["dir"])
+        moved["sidecar"] = {**parent["sidecar"], "config": config}
+    merged = {**parent, **moved, **builder}
+    for key in ("flags", "options"):
+        merged[key] = {**parent.get(key, {}), **builder.get(key, {})}
+    clusters = {**parent.get("clusters", {}), **builder.get("clusters", {})}
+    merged["clusters"] = {
+        cluster: {
+            **parent.get("clusters", {}).get(cluster, {}),
+            **builder.get("clusters", {}).get(cluster, {}),
+        }
+        for cluster in clusters
+    }
+    if "config" in parent and "config" in builder:
+        merged["config"] = merge(parent["config"], builder["config"])
+    return merged
 
 
 def _inherit(client, clients):
@@ -446,15 +570,15 @@ def _check_environment(environment, problems):
     )
 
 
-def _check_service(service, problems):
+def _check_service(service, problems, owner="sv_service", known=SERVICE):
     for name, value in service.items():
-        if name not in SERVICE:
-            problems.append(f"sv_service: {name} is not one of {', '.join(SERVICE)}")
+        if name not in known:
+            problems.append(f"{owner}: {name} is not one of {', '.join(known)}")
         elif name == "Nice":
             if not re.fullmatch(r"-?\d+", str(value)) or not -20 <= int(value) <= 19:
-                problems.append(f"sv_service.Nice must be a number from -20 to 19, got {value!r}")
-        elif not SERVICE[name].fullmatch(str(value)):
-            problems.append(f"sv_service.{name}: {value!r} is not a value systemd takes")
+                problems.append(f"{owner}.Nice must be a number from -20 to 19, got {value!r}")
+        elif not known[name].fullmatch(str(value)):
+            problems.append(f"{owner}.{name}: {value!r} is not a value systemd takes")
 
 
 def _release(node, name, client, builder, problems):

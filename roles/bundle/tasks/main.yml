@@ -1,4 +1,11 @@
 ---
+- name: Check that the sidecar can name the staked identity
+  ansible.builtin.assert:
+    that: sv_staked_pubkey | length > 0
+    fail_msg: "The sidecar of {{ sv_plan.builder }} needs the address of the staked identity, which this host does not have yet."
+    quiet: true
+  when: sv_plan.sidecar is not none and '{identity}' in sv_plan.sidecar | to_json
+
 - name: Render the launch files
   ansible.builtin.set_fact:
     sv_files: "{{ sv_validator_files | combine(sv_sidecar_files if sv_plan.sidecar is not none else {}) }}"

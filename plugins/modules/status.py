@@ -27,6 +27,7 @@ try:
         installed,
         process_of,
         settings,
+        sidecar_stopped,
     )
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.solana import (
         RpcError,
@@ -46,6 +47,7 @@ except ImportError:  # unit tests import the file directly
         installed,
         process_of,
         settings,
+        sidecar_stopped,
     )
     from solana import RpcError, ask, read_vote, rpc
 
@@ -111,6 +113,16 @@ def read(node, call=rpc, metrics=bam_state.read_metrics):
     if node.get("bam_url"):
         add("bam", bam)
     return report
+
+
+def describe_sidecar(report):
+    stopped = report["sidecar_stopped"]
+    if not stopped:
+        return report["sidecar"]
+    return (
+        f"{report['sidecar']}, off since {stopped['since']}: {stopped['reason']}; "
+        "`make builder-start` turns it on"
+    )
 
 
 def describe_bam(state):
@@ -186,6 +198,7 @@ def main():
         "restart_needed": staged != current,
         "boots_with": link(node["identity_link"]),
         "sidecar": unit(SIDECAR) if os.path.exists(f"{UNITS}/{SIDECAR}") else None,
+        "sidecar_stopped": sidecar_stopped(),
         **read(node),
     }
     lines = [
@@ -194,7 +207,7 @@ def main():
         f"bundle: {current}"
         + (f" ({staged} is staged, apply it with `make restart`)" if report["restart_needed"] else ""),
         f"after a restart: {report['boots_with']}",
-        *([f"builder sidecar: {report['sidecar']}"] if report["sidecar"] else []),
+        *([f"builder sidecar: {describe_sidecar(report)}"] if report["sidecar"] else []),
         *describe(report),
     ]
     module.exit_json(changed=False, lines=lines, report=report)

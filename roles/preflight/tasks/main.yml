@@ -7,6 +7,15 @@
   become: false
   register: sv_local_identity
 
+- name: Look for the files of the builder's sidecar on this machine
+  ansible.builtin.stat:
+    path: "{{ sv_local_keys_dir }}/{{ item }}"
+    get_checksum: false
+  loop: "{{ (sv_plan.sidecar or {}).files | default([]) }}"
+  delegate_to: localhost
+  become: false
+  register: sv_local_sidecar_files
+
 - name: Look for validators sv-manager does not run
   pointgroup.sv_manager.legacy:
   register: sv_foreign
@@ -27,13 +36,17 @@
       problem: "Needs {{ sv_min_memory_gb }} GB of memory, found {{ (ansible_facts.memtotal_mb / 1000) | round | int }} GB."
     - ok: "{{ sv_local_identity.stat.exists }}"
       problem: "Put the staked identity keypair at {{ sv_local_keys_dir }}/identity.json."
+    - ok: "{{ sv_missing_sidecar_files | length == 0 }}"
+      problem: "Put {{ sv_missing_sidecar_files | join(', ') }} for the sidecar of {{ sv_plan.builder }} in {{ sv_local_keys_dir }}."
     - ok: "{{ sv_migrating | default(false) or sv_foreign.running | length == 0 }}"
       problem: "Another validator runs here: {{ sv_foreign.running | join(', ') }}. Take it over with `make migrate`, or stop and disable it."
     - ok: "{{ sv_migrating | default(false) or sv_foreign.enabled | length == 0 }}"
       problem: "After a reboot another validator would start here too: {{ sv_foreign.enabled | join(', ') }}. Disable it with `systemctl disable`."
   loop_control:
     label: "{{ item.problem if not item.ok else 'ok' }}"
-  vars: {sv_refusal: unsuitable_host}
+  vars:
+    sv_refusal: unsuitable_host
+    sv_missing_sidecar_files: "{{ sv_local_sidecar_files.results | rejectattr('stat.exists') | map(attribute='item') | list }}"
 
 - name: Check the network card for XDP
   ansible.builtin.include_tasks: xdp.yml

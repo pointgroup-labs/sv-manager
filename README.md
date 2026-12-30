@@ -71,7 +71,7 @@ Already running a validator? [Take it over](docs/migrating.md) with `make migrat
 | `make vote-account` | Sets commission, collectors, BLS key and validator info as the inventory says, from your machine |
 | `make migrate` | Takes over a validator that another tool installed |
 | `make migrate-back` | Returns to the service that ran before |
-| `make builder-stop` | Stops the block builder, its sidecar or BAM; the validator keeps running |
+| `make builder-stop` | Stops the block builder; the validator keeps running. A sidecar stays off until `make builder-start`, BAM until then or the next restart |
 | `make builder-start` | Starts it again without a restart |
 
 `NODE=name` picks a host and is required when the inventory has several; `NODE=all` takes them
@@ -139,6 +139,10 @@ sv_builder_options:
   relay_addrs: ["tcp://<host>:<port>"]
   connector_core: 3
 ```
+
+A builder of your own can extend one of these and add a sidecar, including a program you publish
+yourself: see [adding a builder](docs/adding-a-builder.md). A deploy that changes only the sidecar
+makes `make restart` restart the sidecar alone, and the validator keeps running.
 
 ### BAM
 

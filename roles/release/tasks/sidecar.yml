@@ -1,7 +1,9 @@
 ---
 - name: Name the sidecar release
   ansible.builtin.set_fact:
-    sv_sidecar_binary: "{{ sv_root }}/releases/builder-{{ sv_plan.builder }}-{{ sv_plan.sidecar.source.commit[:12] }}"
+    sv_sidecar_binary: "{{ sv_root }}/releases/builder-{{ sv_plan.builder }}-{{ sv_sidecar_version[:12] }}"
+  vars:
+    sv_sidecar_version: "{{ sv_plan.sidecar.source.commit if sv_plan.sidecar.source is defined else sv_plan.sidecar.release.sha256 }}"
 
 - name: Look for the sidecar
   ansible.builtin.stat:
@@ -10,11 +12,14 @@
 
 - name: Tell what the preview leaves out
   ansible.builtin.debug:
-    msg: "The deploy compiles {{ sv_plan.sidecar.source.git }} at {{ sv_plan.sidecar.source.commit[:12] }}, which takes minutes."
+    msg: >-
+      {{ 'The deploy compiles ' ~ sv_plan.sidecar.source.git ~ ' at ' ~ sv_plan.sidecar.source.commit[:12] ~ ', which takes minutes.'
+      if sv_plan.sidecar.source is defined else 'The deploy downloads ' ~ sv_plan.sidecar.process ~ ' and checks its sha256 '
+      ~ sv_plan.sidecar.release.sha256[:12] ~ '.' }}
   when: not sv_sidecar.stat.exists and ansible_check_mode
 
 - name: Install the sidecar
-  when: not sv_sidecar.stat.exists and not ansible_check_mode
+  when: not sv_sidecar.stat.exists and not ansible_check_mode and sv_plan.sidecar.source is defined
   block:
     - name: Compile it
       ansible.builtin.include_tasks: build.yml
@@ -36,3 +41,43 @@
         dest: "{{ sv_sidecar_binary }}"
         remote_src: true
         mode: "0755"
+
+# The URL may hold a secret, so neither the task nor its result is shown; the next task tells what failed.
+- name: Download the sidecar and check its sha256
+  ansible.builtin.get_url:
+    url: "{{ sv_sidecar_url }}"
+    checksum: "sha256:{{ sv_plan.sidecar.release.sha256 }}"
+    dest: "{{ sv_sidecar_binary }}"
+    mode: "0755"
+    timeout: 60
+  vars:
+    sv_sidecar_url: >-
+      {%- set url = namespace(text=sv_plan.sidecar.release.url) -%}
+      {%- for name in sv_plan.sidecar.release.secrets -%}
+      {%- set url.text = url.text | replace('{' ~ name ~ '}', sv_builder_secrets[name]) -%}
+      {%- endfor -%}
+      {{ url.text }}
+  register: sv_sidecar_download
+  until: sv_sidecar_download is succeeded
+  retries: 3
+  ignore_errors: true
+  no_log: true
+  when: not sv_sidecar.stat.exists and not ansible_check_mode and sv_plan.sidecar.release is defined
+
+- name: Find out why the download failed
+  ansible.builtin.set_fact:
+    sv_sidecar_failure: >-
+      {%- set text = namespace(value=(sv_sidecar_download.msg | default('unknown error')) ~ sv_status) -%}
+      {%- for name in sv_plan.sidecar.release.secrets if sv_builder_secrets[name] | string | length > 0 -%}
+      {%- set text.value = text.value | replace(sv_builder_secrets[name] | string, '***') -%}
+      {%- endfor -%}
+      {{ text.value }}
+  vars:
+    sv_status: "{{ ' (HTTP ' ~ sv_sidecar_download.status_code ~ ')' if sv_sidecar_download.status_code is defined else '' }}"
+  no_log: true
+  when: sv_sidecar_download is failed
+
+- name: Tell why the download failed
+  ansible.builtin.fail:
+    msg: "Could not download {{ sv_plan.sidecar.process }}: {{ sv_sidecar_failure }}"
+  when: sv_sidecar_download is failed

@@ -10,7 +10,7 @@ my-fleet/
   requirements.yml
   inventory/testnet.yml
   inventory/mainnet.yml
-  keys/<host>/identity.json     # git-ignored
+  keys/<host>/identity.json     # git-ignored, with the files a builder's sidecar needs
   builders/<name>/builder.yaml  # optional, your own builders
   patches/<name>.patch          # optional, your own patches
 ```

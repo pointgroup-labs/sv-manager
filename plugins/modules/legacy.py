@@ -15,6 +15,7 @@ options:
   sidecar: {description: Program of the planned builder's process., type: str, default: ""}
   sidecar_argv: {description: Flags of the planned builder's process., type: list, elements: str, default: []}
   sidecar_processes: {description: Known builder processes and their builders., type: dict, default: {}}
+  sidecar_environment: {description: SHA-256 of each planned sidecar variable., type: dict, default: {}}
   environment: {description: SHA-256 of each planned environment variable., type: dict, default: {}}
   service: {description: Planned settings of the validator's systemd service., type: dict, default: {}}
   accepted:
@@ -36,6 +37,7 @@ try:
         compare_sidecar,
         environment,
         identify,
+        missing_sidecar,
         parse,
         processes,
         pubkey,
@@ -43,7 +45,13 @@ try:
         unit_settings,
         units,
     )
-    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.service import VALIDATOR, run_as_owner
+    from ansible_collections.pointgroup.sv_manager.plugins.module_utils.service import (
+        SIDECAR_STATE,
+        SIDECAR_STOP,
+        VALIDATOR,
+        run_as_owner,
+        sidecar_stopped,
+    )
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.solana import RpcError, rpc
 except ImportError:  # ansible-doc and linters read the file outside of Ansible
     pass
@@ -59,6 +67,7 @@ def main():
             "sidecar": {"type": "str", "default": ""},
             "sidecar_argv": {"type": "list", "elements": "str", "default": []},
             "sidecar_processes": {"type": "dict", "default": {}},
+            "sidecar_environment": {"type": "dict", "default": {}},
             "environment": {"type": "dict", "default": {}},
             "service": {"type": "dict", "default": {}},
             "accepted": {"type": "list", "elements": "str", "default": []},
@@ -113,15 +122,36 @@ def main():
         if flag in TIP_FLAGS:
             flags.setdefault(flag, values)
 
+    staked = pubkey(flags.get("--authorized-voter", flags["--identity"])[0])
+    host = {"{identity}": staked, "{state_dir}": SIDECAR_STATE, "{stop_file}": SIDECAR_STOP}
+    planned = []
+    for word in module.params["sidecar_argv"]:
+        for name, value in host.items():
+            word = word.replace(name, value)
+        planned.append(word)
+
     def show(name):
         return module.run_command(["systemctl", "show", "-P", name, old["unit"]])[1].strip()
 
     results = (
         *(
-            compare_sidecar(
-                p, module.params["sidecar"], module.params["sidecar_argv"], known[p["name"]], accepted
+            compare_sidecar(p, module.params["sidecar"], planned, known[p["name"]], accepted)
+            for p in beside[:1]
+        ),
+        *(
+            compare_environment(
+                environment(p["pid"]),
+                module.params["sidecar_environment"],
+                accepted,
+                f"{p['name']} variable",
+                "the environment of the builder's sidecar",
             )
             for p in beside[:1]
+        ),
+        *(
+            [missing_sidecar(module.params["sidecar"], sidecar_stopped(), accepted)]
+            if module.params["sidecar"] and not beside
+            else []
         ),
         compare_client(client, new, module.params["clients"], accepted),
         compare_environment(environment(old["pid"]), module.params["environment"], accepted),

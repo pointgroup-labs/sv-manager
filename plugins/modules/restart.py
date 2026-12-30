@@ -17,6 +17,8 @@ description:
     brings back the bundle that ran before.
   - With C(rollback), the bundle that ran before the current one takes the place of the staged one.
     A later restart refuses the bundle it left, unless C(retry_rolled_back).
+  - A bundle that changes only the block builder's sidecar restarts the sidecar, in a shorter gap
+    between leader slots, and leaves the validator running.
 options:
   root: {description: sv-manager directory on the host., type: path, required: true}
   ledger: {description: Ledger directory., type: path, required: true}
@@ -39,13 +41,16 @@ try:
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.identity import Firedancer, Unknown
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.service import (
         SIDECAR,
+        SIDECAR_FILES,
         UNITS,
         VALIDATOR,
         as_running,
+        changes_only_sidecar,
         exits_by_command,
         goes_back,
         process_of,
         run_as_owner,
+        sidecar_stopped,
         sync_sidecar,
     )
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.solana import (
@@ -53,12 +58,16 @@ try:
         RpcError,
         check_vote_is_idle,
         is_voter,
+        leader_gap,
         moment,
         point_link,
         rpc,
     )
 except ImportError:  # ansible-doc and linters read the file outside of Ansible
     pass
+
+# A sidecar starts in seconds, so it needs a shorter gap than the validator.
+SIDECAR_IDLE_SLOTS = 300
 
 
 def main():
@@ -173,6 +182,21 @@ def main():
         except Unknown:
             return True
 
+    # A restart of the validator could switch its identity, which lives outside the bundle.
+    keeps_identity = running is not None and boots_staked == (running == node["staked_pubkey"])
+    if (
+        keeps_identity
+        and previous not in (None, target)
+        and changes_only_sidecar(f"{node['root']}/{previous}", source)
+    ):
+
+        def switch():
+            point_link(current, target)
+            os.utime(current, follow_symlinks=False)
+            remember()
+
+        restart_sidecar(module, node, running, systemctl, compare, switch, previous)
+
     try:
         if changes_family and boots_staked:
             raise Refused(
@@ -254,6 +278,57 @@ def main():
         stopped_at=stopped_at,
         previous=previous,
         restarts=int(systemctl("show", "--property", "NRestarts", "--value", VALIDATOR)),
+    )
+
+
+def restart_sidecar(module, node, running, systemctl, compare, switch, previous):
+    """Restart only the sidecar into the new bundle, in a short gap between leader slots."""
+    try:
+        leads = running and is_voter(node, running)
+        gap = {**node, "idle_slots": min(node["idle_slots"], SIDECAR_IDLE_SLOTS)}
+        ready, reason, seconds = (
+            leader_gap(gap, running) if leads else (True, "the validator does not lead", 0)
+        )
+    except RpcError as problem:
+        module.fail_json(msg=f"Refused, nothing changed: {problem}", refusal="not_safe")
+    reason = f"only the block builder's sidecar changes, the validator keeps running; {reason}"
+    if not ready or module.check_mode:
+        module.exit_json(
+            changed=ready,
+            restarted=False,
+            ready=ready,
+            reason=reason,
+            wait_seconds=seconds,
+            diff=[change for change in map(compare, SIDECAR_FILES) if change],
+            warning="",
+            sidecar_only=True,
+        )
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    if os.path.exists(f"{UNITS}/{SIDECAR}"):
+        systemctl("stop", SIDECAR, check=False)  # its ExecStopPost restores the TPU while that is possible
+    switch()
+    sync_sidecar(module, node["root"])
+    stopped = sidecar_stopped()
+    state = "gone"
+    if not stopped and os.path.exists(f"{UNITS}/{SIDECAR}"):
+        time.sleep(10)  # long enough to see a crash and its restart
+        state = systemctl("is-active", SIDECAR, check=False)
+        if state != "active" or systemctl("show", "--property", "NRestarts", "--value", SIDECAR) != "0":
+            module.fail_json(
+                msg=f"The validator runs as before, but the new sidecar is {state} or restarted. Read "
+                f"`journalctl -u {SIDECAR}`. `make rollback` goes back to the sidecar that ran before."
+            )
+    module.exit_json(
+        changed=True,
+        restarted=True,
+        ready=True,
+        reason=reason,
+        wait_seconds=0,
+        stopped_at=0,
+        previous=previous,
+        restarts=0,
+        sidecar_only=True,
+        sidecar=f"off since {stopped['since']}: {stopped['reason']}" if stopped else state,
     )
 
 

@@ -13,6 +13,11 @@
         name: plan
         public: true
 
+    - name: Let the sidecar start again
+      ansible.builtin.file:
+        path: /var/lib/sv-builder/stop
+        state: absent
+
     - name: Start the sidecar of the running bundle
       ansible.builtin.systemd_service:
         name: sv-builder.service

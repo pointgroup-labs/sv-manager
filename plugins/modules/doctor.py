@@ -87,11 +87,15 @@ def check_service(status, crashes, enabled):
     return "ok", "the validator runs and starts after a reboot"
 
 
-def check_sidecar(state, enabled):
+def check_sidecar(state, stopped):
+    if stopped:
+        return (
+            "warning",
+            f"the block builder's sidecar is off since {stopped['since']}: {stopped['reason']}; "
+            "`make builder-start` turns it on",
+        )
     if state == "active":
         return "ok", "the block builder's sidecar runs"
-    if not enabled:
-        return "warning", "the block builder's sidecar is stopped, `make restart` starts it again"
     return "problem", f"the block builder's sidecar is {state}, see `journalctl -u {SIDECAR}`"
 
 
@@ -431,7 +435,7 @@ def main():
         ("clock", clock),
     ]
     if status["sidecar"]:
-        checks.insert(1, ("sidecar", lambda: check_sidecar(status["sidecar"], enabled(SIDECAR))))
+        checks.insert(1, ("sidecar", lambda: check_sidecar(status["sidecar"], status.get("sidecar_stopped"))))
     if "bam" in status or "bam" in status["errors"]:
         checks.insert(1, ("bam", lambda: check_bam(known(status, "bam")["bam"], datetime.date.today())))
     if module.params["bam_boost"]:

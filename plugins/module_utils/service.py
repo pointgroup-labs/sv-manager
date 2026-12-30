@@ -7,6 +7,7 @@ import pwd
 import re
 import shutil
 import tempfile
+import time
 
 try:
     from ansible_collections.pointgroup.sv_manager.plugins.module_utils.foreign import (
@@ -20,6 +21,35 @@ except ImportError:  # unit tests import the file directly
 UNITS = "/etc/systemd/system"
 VALIDATOR = "sv-validator.service"
 SIDECAR = "sv-builder.service"
+SIDECAR_STATE = "/var/lib/sv-builder"
+# Its unit does not start while this exists. `make builder-stop` writes it, and so may the sidecar.
+SIDECAR_STOP = f"{SIDECAR_STATE}/stop"
+# A bundle that differs only in these restarts the sidecar and keeps the validator running.
+SIDECAR_FILES = (SIDECAR, "builder.conf", "builder-config")
+
+
+def sidecar_stopped(path=SIDECAR_STOP):
+    """Return why and since when the sidecar is kept off, or None."""
+    if not os.path.exists(path):
+        return None
+    try:
+        reason = pathlib.Path(path).read_text(errors="replace").strip()
+    except OSError as error:
+        reason = f"cannot read {path}: {error.strerror}"
+    since = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(os.path.getmtime(path)))
+    return {"reason": reason or "no reason given", "since": since}
+
+
+def changes_only_sidecar(old, new):
+    """Say whether bundle `new` differs from `old` in the sidecar's files alone."""
+
+    def read(bundle, name):
+        path = pathlib.Path(bundle, name)
+        return path.read_bytes() if path.exists() else None
+
+    names = set(os.listdir(old)) | set(os.listdir(new))
+    changed = {name for name in names if read(old, name) != read(new, name)}
+    return bool(changed) and changed <= set(SIDECAR_FILES)
 
 
 def process_of(unit):
@@ -129,6 +159,8 @@ def sync_sidecar(module, root):
         shutil.copyfile(source, unit)
         os.chmod(unit, 0o644)
         module.run_command(["systemctl", "daemon-reload"], check_rc=True)
+        # A failure belongs to the program of the bundle before.
+        module.run_command(["systemctl", "reset-failed", SIDECAR])
         # It waits for the validator's RPC on its own.
         module.run_command(["systemctl", "enable", "--now", "--no-block", SIDECAR], check_rc=True)
     elif os.path.exists(unit):

@@ -1,0 +1,14 @@
+# A sidecar published as one program, with a secret in the URL it comes from.
+extends: stub-sidecar
+options:
+  program_sha256: {type: str, required: true}
+sidecar:
+  release: {url: "{dist}/program", sha256: "{program_sha256}", secrets: [dist]}
+  files: [client.crt]
+  start: "{binary} run"
+  service: {RestartPreventExitStatus: "79"}
+  environment: {STUB_MODE: published}
+  flags:
+    --identity: "{identity}"
+    --cert: "{files}/client.crt"
+    --stop-file: "{stop_file}"

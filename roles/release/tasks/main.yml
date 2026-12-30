@@ -126,9 +126,9 @@
     sv_sidecar_binary: "{{ sv_release_dir }}/{{ sv_plan.sidecar.binary }}"
   when: sv_plan.sidecar.binary is defined
 
-- name: Build the sidecar
+- name: Build or download the sidecar
   ansible.builtin.include_tasks: sidecar.yml
-  when: sv_plan.sidecar.source is defined
+  when: sv_plan.sidecar.source is defined or sv_plan.sidecar.release is defined
 
 - name: Build the claim program of BAM Boost
   ansible.builtin.include_tasks: boost.yml

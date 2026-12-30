@@ -176,7 +176,10 @@ Between clients of two families:
 One unit, `sv-builder.service`, runs any sidecar from the bundle. A builder that advertises
 another TPU address restores the validator's own through `ExecStopPost`, which systemd runs
 after a crash as well. `make builder-stop` stops the sidecar; the validator then builds blocks
-with its own scheduler.
+with its own scheduler. The unit has `ConditionPathExists=!/var/lib/sv-builder/stop`, so the stop
+lasts across `make restart` and a reboot, and a sidecar that stops itself for good can write the
+same file. `make restart` compares the bundles: when only the sidecar's files differ, it restarts
+the sidecar alone.
 
 BAM needs no sidecar: the validator connects itself. `make builder-stop` turns that off in the
 running validator and leaves its process id in `bam-stopped`, so that status tells a stop from a

@@ -279,6 +279,107 @@ def test_a_mistake_in_a_builder_file_is_named(tmp_path, definition, reason):
         plan([tmp_path], builder="mine")
 
 
+SHA = "ab" * 32
+PUBLISHED = f"""\
+extends: jito
+clients: {{jito: ">=4.4.0"}}
+flags: {{--enable-scheduler-bindings: true}}
+options:
+  remote: {{type: str, default: "192.0.2.10:9000"}}
+  program_sha256: {{type: str, default: {SHA}}}
+sidecar:
+  release: {{url: "{{dist}}/scheduler", sha256: "{{program_sha256}}", secrets: [dist]}}
+  files: [client.crt, client.key]
+  service: {{RestartPreventExitStatus: "78 79"}}
+  environment: {{LOG_LEVEL: info}}
+  flags:
+    --remote: "{{remote}}"
+    --identity: "{{identity}}"
+    --cert: "{{files}}/client.crt"
+    --stop-file: "{{stop_file}}"
+    --rpc-url: "http://127.0.0.1:{{rpc_port}}"
+"""
+
+
+def published(tmp_path, text=PUBLISHED, name="published"):
+    (tmp_path / name).mkdir()
+    (tmp_path / name / "builder.yaml").write_text(text)
+    return [tmp_path]
+
+
+def test_a_builder_extends_another_and_adds_a_published_sidecar(tmp_path):
+    result = plan(published(tmp_path), builder="published", builder_secrets=["dist"])
+    assert value(result["argv"], "--block-engine-url") == value(plan()["argv"], "--block-engine-url")
+    assert "--enable-scheduler-bindings" in result["argv"]
+    sidecar = result["sidecar"]
+    # The plan names the secret; its value only reaches the download.
+    assert sidecar["release"] == {"url": "{dist}/scheduler", "sha256": SHA, "secrets": ["dist"]}
+    assert sidecar["process"] == "scheduler" and result["sidecar_processes"]["scheduler"] == "published"
+    assert value(sidecar["argv"], "--identity") == "{identity}"
+    assert value(sidecar["argv"], "--cert") == "{files}/client.crt"
+    assert value(sidecar["argv"], "--stop-file") == "{stop_file}"
+    assert value(sidecar["argv"], "--remote") == "192.0.2.10:9000"
+    assert value(sidecar["argv"], "--rpc-url") == "http://127.0.0.1:8899"
+    assert sidecar["service"] == {"RestartPreventExitStatus": "78 79"}
+    assert sidecar["environment"] == {"LOG_LEVEL": "info"}
+    custom = plan([tmp_path], builder="published", builder_secrets=["dist"],
+                  builder_options={"block_engine_url": "https://be.example.com"})  # fmt: skip
+    assert value(custom["argv"], "--block-engine-url") == "https://be.example.com"
+
+
+def test_an_extended_builder_keeps_its_files_where_they_are(tmp_path):
+    options = {"relay_addrs": ["tcp://r:1"], "connector_core": 3}
+    result = plan(published(tmp_path, "extends: gravity\n"), builder="published", builder_options=options)
+    config = pathlib.Path(result["builder_dir"], result["sidecar"]["config"]).resolve()
+    assert config == ROOT / "builders/gravity/config.toml.j2"
+
+
+@pytest.mark.parametrize(
+    "secrets, reason",
+    [([], "sv_builder_secrets.dist is required"), (["dist", "x"], "sv_builder_secrets.x is unknown")],
+)
+def test_the_secrets_of_a_release_are_checked(tmp_path, secrets, reason):
+    with pytest.raises(PlanError, match=reason):
+        plan(published(tmp_path), builder="published", builder_secrets=secrets)
+
+
+@pytest.mark.parametrize(
+    "old, new, reason",
+    [
+        ('--remote: "{remote}"', '--remote: "{dist}"', "nothing is called dist"),
+        ('sha256: "{program_sha256}"', 'sha256: "abc"', "needs the sha256"),
+        ('url: "{dist}/scheduler"', 'url: "{dist}"', "must end with the program's name"),
+        ("files: [client.crt, client.key]", "files: [../x]", "is not a file name"),
+        ('Status: "78 79"', 'Status: "x"', "RestartPreventExitStatus: 'x' is not a value systemd takes"),
+        ("environment: {LOG_LEVEL: info}", "environment: {2X: info}", "2X is not a valid variable name"),
+        ("  release:", "  binary: bin/x\n  release:", "needs one of binary, source or release"),
+        ("extends: jito", "extends: nope", "extends 'nope', which is unknown"),
+        ('url: "{dist}/scheduler"', 'url: "{dist}/{identity}"', "nothing is called identity"),
+        ("files: [client.crt, client.key]", "files: []", "uses {files} but lists no files"),
+        ('Status: "78 79"', 'Status: "78 79", TimeoutStopSec: 1h', "TimeoutStopSec: '1h' is not a value"),
+    ],
+)
+def test_a_mistake_in_a_published_sidecar_is_named(tmp_path, old, new, reason):
+    assert PUBLISHED.count(old) == 1
+    with pytest.raises(PlanError, match=reason):
+        plan(published(tmp_path, PUBLISHED.replace(old, new)), builder="published", builder_secrets=["dist"])
+
+
+def test_a_broken_builder_does_not_stop_the_plan_of_another(tmp_path):
+    published(tmp_path, "sidecar: {release: {sha256: x}}\n", "broken")
+    published(tmp_path, "extends: harmonic\n", "child")
+    result = plan([tmp_path])
+    assert "broken" not in result["sidecar_processes"].values()
+    assert result["sidecar_processes"]["harmonic-scheduler"] in ("harmonic", "child")
+
+
+def test_builders_that_extend_each_other_are_refused(tmp_path):
+    published(tmp_path, "extends: b\n", "a")
+    published(tmp_path, "extends: a\n", "b")
+    with pytest.raises(PlanError, match="extends it in turn"):
+        plan([tmp_path], builder="a")
+
+
 def test_a_builder_file_needs_its_clients(tmp_path):
     (tmp_path / "mine").mkdir()
     (tmp_path / "mine/builder.yaml").write_text("default_client: jito\n")

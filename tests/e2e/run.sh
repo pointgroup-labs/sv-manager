@@ -309,6 +309,7 @@ cat > /etc/systemd/system/harmonic-scheduler.service <<'S'
 [Service]
 User=solana
 ExecStart=/home/solana/bin/harmonic-scheduler --ledger /mnt/ledger --strategy fifo --num-workers 8
+Environment=LANDED_CHECK=0
 [Install]
 WantedBy=multi-user.target
 S
@@ -329,7 +330,7 @@ IN
   sv migrate "" DRYRUN=1 && fail "differences were ignored"
   for text in 'sv_ledger_dir: /mnt/ledger' 'commission_bps: ' 'shred-receiver-address: 192.0.2.9:20000 64.130.53.76:8001' \
     'no-port-check' 'sv_client: allnodes-harmonic' 'sv_builder: harmonic' 'cores: auto' 'variable METRICS' \
-    'Nice: -5 -> gone' 'MemorySwapMax: 0 -> gone'; do
+    'Nice: -5 -> gone' 'MemorySwapMax: 0 -> gone' 'harmonic-scheduler variable LANDED_CHECK: gone'; do
     grep -q -- "$text" "$work/out" || fail "report shows $text"
   done
   grep -q password "$work/out" && fail "the report shows a secret"
@@ -346,10 +347,20 @@ sv_builder_options: {region: slc, strategy: fifo}
 sv_xdp: {cores: auto}
 sv_environment: {METRICS: password}
 sv_service: {Nice: -5, MemorySwapMax: 0}
-sv_migrate_accept: [--no-port-check, --limit-blockstore-size]
+sv_migrate_accept: [--no-port-check, --limit-blockstore-size, LANDED_CHECK]
 Y
   sv migrate "-e @$work/legacy.yml" DRYRUN=1 || fail "preview"
   expect "the preview changes nothing" "$(old_pid) $(on ls /opt)" "$pid "
+
+  on systemctl stop harmonic-scheduler
+  sv migrate "-e @$work/legacy.yml" DRYRUN=1 && fail "a builder process that does not run was ignored"
+  grep -q 'harmonic-scheduler: not running -> runs beside the validator' "$work/out" || fail "report names the process"
+  on bash -c 'mkdir -p /var/lib/sv-builder && echo maintenance > /var/lib/sv-builder/stop'
+  sv migrate "-e @$work/legacy.yml" DRYRUN=1 || fail "preview with the sidecar kept off"
+  grep -q 'harmonic-scheduler: not running -> stays off since .*: maintenance' "$work/out" || fail "report keeps it off"
+  on rm /var/lib/sv-builder/stop
+  on systemctl start harmonic-scheduler
+  step "a builder process that does not run now is reported"
 
   on bash -c 'echo "[100, 100000]" > /tmp/leader-slots'
   sv migrate "-e @$work/legacy.yml -e sv_restart_wait_minutes=0" && fail "switched before a leader slot"
@@ -431,6 +442,61 @@ sidecar() {
   sv builder-stop "-e @$work/builder.yml" || fail builder-stop
   expect "builder-stop keeps the validator" "$(on systemctl is-active sv-validator)" active
   expect "builder-stop stops the sidecar" "$(on systemctl is-active sv-builder || true)" inactive
+  sv restart "-e @$work/builder.yml" || fail restart
+  expect "and keeps it off across a restart" "$(on systemctl is-active sv-builder || true)" inactive
+  sv builder-start "-e @$work/builder.yml" || fail builder-start
+  expect "until builder-start" "$(on systemctl is-active sv-builder)" active
+
+  # A published program, which leaves by itself once its stop file appears.
+  docker exec -i "$name" bash -e <<'IN'
+for version in 1 2; do
+  mkdir -p /srv/dist/s3cret/v$version
+  cat > /srv/dist/s3cret/v$version/program <<S
+#!/bin/bash
+cat "\$5" > /dev/null || exit 1
+echo "v$version \$STUB_MODE \$*" > /mnt/solana/ledger/program-args
+while sleep 1; do [ -e "\${@: -1}" ] && exit 79; done
+S
+done
+systemd-run --quiet --unit dist python3 -m http.server 8088 --bind 127.0.0.1 --directory /srv/dist
+IN
+  printf 'client cert\n' > "$work/keys/node/client.crt"
+  published() { # <version in the URL> <version of the checksum>
+    printf 'sv_builder: stub-release\nsv_builder_options: {program_sha256: %s}\nsv_builder_secrets: {dist: "%s"}\n' \
+      "$(on sha256sum "/srv/dist/s3cret/v$2/program" | cut -d' ' -f1)" "http://127.0.0.1:8088/s3cret/v$1" > "$work/published.yml"
+  }
+  published 9 1
+  sv deploy "-e @$work/published.yml" && fail "a missing program was installed"
+  grep -q 'Could not download program: .*404' "$work/out" || fail "the failure names the program"
+  grep -q s3cret "$work/out" && fail "the failure shows the secret"
+  step "a failed download names the program, not the secret"
+
+  published 1 1
+  sv deploy "-e @$work/published.yml" || fail "deploy of a published sidecar"
+  sv restart "-e @$work/published.yml" || fail "restart into the published sidecar"
+  sleep 2
+  files=$(on bash -c 'echo /opt/sv-manager/releases/builder-files-*')
+  expect "the sidecar gets its flags, files and settings" "$(on cat /mnt/solana/ledger/program-args)" \
+    "v1 published run --identity $staked --cert $files/client.crt --stop-file /var/lib/sv-builder/stop"
+  expect "its file belongs to the validator's user" "$(on stat -c '%U %a' "$files/client.crt")" "solana 600"
+  on grep -rqs s3cret /opt/sv-manager /etc/systemd/system && fail "the secret is on the host"
+  step "the secret stays off the host"
+
+  on bash -c 'echo "tripped: lost the link" > /var/lib/sv-builder/stop'; sleep 3
+  expect "a sidecar that stops itself is not restarted" "$(on systemctl show -P ExecMainStatus sv-builder) $(on systemctl is-active sv-builder || true)" "79 failed"
+  published 2 2
+  sv deploy "-e @$work/published.yml" || fail "deploy of a new program"
+  pid=$(main_pid)
+  sv restart "-e @$work/published.yml" || fail "restart into a new program"
+  grep -q "only the block builder's sidecar changes" "$work/out" || fail "the restart says what it does"
+  expect "a new program alone keeps the validator running, and off while it is stopped" \
+    "$(main_pid) $(on systemctl is-active sv-builder || true)" "$pid inactive"
+  sv status "-e @$work/published.yml" || fail status
+  grep -q 'builder sidecar: inactive, off since .*: tripped: lost the link' "$work/out" || fail "status says why"
+  step "status says why the sidecar is off"
+  sv builder-start "-e @$work/published.yml" || fail builder-start
+  sleep 2
+  expect "builder-start runs the new program" "$(on systemctl is-active sv-builder) $(on cut -d' ' -f1 /mnt/solana/ledger/program-args)" "active v2"
 }
 
 host() {

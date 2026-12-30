@@ -61,6 +61,11 @@
   when: not ansible_check_mode
   vars: {sv_refusal: wait}
 
+- name: Say what restarted
+  ansible.builtin.debug:
+    msg: "The validator kept running; the block builder's sidecar is {{ sv_restarted.sidecar }}."
+  when: not ansible_check_mode and sv_restarted.sidecar_only | default(false)
+
 - name: See the validator come back
   ansible.builtin.include_tasks: watch.yml
   vars:
@@ -72,4 +77,4 @@
       {{ 'The bundle that ran before fails as well.' if sv_rollback | default(false)
       else '`make rollback` goes back to the bundle that ran before. ' ~ sv_fix if sv_restarted.previous
       else sv_fix }}
-  when: not ansible_check_mode
+  when: not ansible_check_mode and not sv_restarted.sidecar_only | default(false)

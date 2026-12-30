@@ -77,8 +77,14 @@ def test_service():
 
 
 def test_a_sidecar_stopped_on_purpose_is_only_a_warning():
-    assert check_sidecar("inactive", False)[0] == "warning"
-    assert check_sidecar("activating", True)[0] == "problem"
+    stopped = {"since": "2026-12-30 10:00 UTC", "reason": "tripped at unix 1: lost the link"}
+    assert check_sidecar("inactive", stopped) == (
+        "warning",
+        "the block builder's sidecar is off since 2026-12-30 10:00 UTC: tripped at unix 1: lost the link; "
+        "`make builder-start` turns it on",
+    )
+    assert check_sidecar("inactive", None)[0] == "problem"
+    assert check_sidecar("activating", None)[0] == "problem"
 
 
 def test_only_a_staked_node_must_keep_up():
